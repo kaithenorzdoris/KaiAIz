@@ -1,0 +1,9 @@
+[package]
+name = "kai-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kai-core = { path = "../kai-core" }
+serde.workspace = true

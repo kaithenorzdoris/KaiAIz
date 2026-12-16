@@ -1,0 +1,8 @@
+title = "KaiAI secret scanning"
+[allowlist]
+description = "Non-secret placeholders in example configuration"
+regexes = [
+  '''^DISCORD_TOKEN=$''',
+  '''^OPENAI_API_KEY=$''',
+  '''^GEMINI_API_KEY=$''',
+]

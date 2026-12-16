@@ -1,0 +1,23 @@
+[package]
+name = "kai-economy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kai-core = { path = "../kai-core" }
+kai-database = { path = "../kai-database" }
+chrono.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest = "1.5"
+criterion = { version = "0.5", features = ["async_tokio"] }
+
+[[bench]]
+name = "economy"
+harness = false

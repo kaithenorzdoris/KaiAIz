@@ -1,0 +1,21 @@
+[package]
+name = "kai-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kai-core = { path = "../kai-core" }
+kai-config = { path = "../kai-config" }
+kai-security = { path = "../kai-security" }
+kai-ai = { path = "../kai-ai" }
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.5", features = ["set-header", "trace"] }

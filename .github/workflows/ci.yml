@@ -1,0 +1,68 @@
+name: KaiAI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kai-ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kai-ai
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Architecture guard
+        run: |
+          if rg -n "UPDATE users SET (balance|bank)|INSERT INTO users|DELETE FROM users" crates/kai-discord/src crates/kai-web/src crates/kai-scheduler/src; then
+            exit 1
+          fi
+      - name: Enforce EconomyService balance mutations
+        run: |
+          if rg -n "UPDATE users SET (balance|bank)|INSERT INTO users|DELETE FROM users" crates/kai-discord/src crates/kai-web/src; then
+            echo "Balance mutation found outside EconomyService boundary"
+            exit 1
+          fi
+      - run: cargo build --release
+
+  security:
+    runs-on: ubuntu-latest
+    needs: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: gitleaks/gitleaks-action@v2
+      - run: cargo install cargo-deny --locked
+      - run: cd kai-ai && cargo deny check
+      - run: cargo install cargo-audit --locked
+      - run: cd kai-ai && cargo audit
+
+  release:
+    runs-on: ${{ matrix.os }}
+    needs: rust
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: kai-linux
+          - os: windows-latest
+            artifact: kai-windows.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --manifest-path kai-ai/Cargo.toml --bin kai
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.os == 'windows-latest' && 'kai-ai/target/release/kai.exe' || 'kai-ai/target/release/kai' }}
