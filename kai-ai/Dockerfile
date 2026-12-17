@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y \
 # Copy manifest trước để tận dụng Docker layer cache
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY migrations ./migrations
 
 # Build binary release (lần đầu chậm, lần sau dùng cache)
 RUN cargo build --release --bin kai
