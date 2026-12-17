@@ -128,7 +128,7 @@ impl AppConfig {
             .unwrap_or_else(|| "8080".to_string())
             .trim()
             .parse::<u16>()
-            .map_err(|_| kai_core::KaiError::Config("PORT must be a valid port".to_string()))?;
+            .unwrap_or(8080);
 
         let bot_owner_id = env::var("BOT_OWNER_ID")
             .ok()

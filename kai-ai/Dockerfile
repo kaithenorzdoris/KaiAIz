@@ -44,8 +44,6 @@ RUN chown kai:kai /home/kai/kai && chmod +x /home/kai/kai
 
 USER kai
 
-# Render tự inject PORT, ứng dụng đọc từ env PORT (mặc định 8080)
-ENV PORT=8080
 EXPOSE 8080
 
 CMD ["./kai"]
