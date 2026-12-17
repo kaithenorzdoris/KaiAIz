@@ -2,9 +2,10 @@
 
 use anyhow::Result;
 use kai_discord::build_connected_runtime;
+use kai_discord::live::DiscordNotifier;
 use kai_scheduler::{
-    BackupHandler, CleanupExpiredHandler, GiveawayHandler, JobRegistry, ReminderHandler,
-    SchedulerRepository, SystemClock, Worker,
+    seed_recurring, BackupHandler, CleanupExpiredHandler, GiveawayHandler, JobRegistry, Notifier,
+    ReminderHandler, SchedulerRepository, SystemClock, Worker,
 };
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -42,6 +43,22 @@ async fn main() -> Result<()> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
+    // Áp dụng bản khôi phục đã dàn dựng (nếu có) TRƯỚC khi mở database.
+    if let Ok(config) = kai_config::AppConfig::from_env() {
+        let data_dir = std::path::Path::new(&config.data_dir);
+        let db_path = data_dir.join("kai.sqlite3");
+        match kai_discord::restore::apply_pending_restore(data_dir, &db_path) {
+            Ok(Some(kept)) => tracing::warn!(
+                previous_database = %kept.display(),
+                "Đã áp dụng bản khôi phục database; DB cũ được giữ lại"
+            ),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::error!(%error, "Không áp dụng được bản khôi phục, giữ nguyên DB hiện tại")
+            }
+        }
+    }
+
     let runtime = build_connected_runtime().await?;
     let pool = runtime.pool();
     let scheduler_shutdown = CancellationToken::new();
@@ -50,50 +67,38 @@ async fn main() -> Result<()> {
             let repo = SchedulerRepository::new(pool.clone());
             if let Err(error) = repo.ensure_schema().await {
                 tracing::warn!(%error, "Scheduler queue schema could not initialize");
-            } else {
-                let now = chrono::Utc::now().timestamp();
-                let _ = repo
-                    .enqueue(
-                        "cleanup_expired",
-                        now,
-                        &serde_json::json!({}),
-                        5,
-                        Some("startup_cleanup_expired"),
-                    )
-                    .await;
-                let _ = repo
-                    .enqueue(
-                        "reminder_due",
-                        now,
-                        &serde_json::json!({}),
-                        5,
-                        Some("startup_reminder_due"),
-                    )
-                    .await;
-                let _ = repo
-                    .enqueue(
-                        "giveaway_due",
-                        now,
-                        &serde_json::json!({}),
-                        5,
-                        Some("startup_giveaway_due"),
-                    )
-                    .await;
-                let _ = repo
-                    .enqueue(
-                        "backup_due",
-                        now + 86_400,
-                        &serde_json::json!({"backup_dir":"data/backups","stem":"kai"}),
-                        5,
-                        Some("startup_backup_due"),
-                    )
-                    .await;
             }
             let mut registry = JobRegistry::default();
             registry.register("cleanup_expired", Arc::new(CleanupExpiredHandler));
-            registry.register("reminder_due", Arc::new(ReminderHandler));
-            registry.register("giveaway_due", Arc::new(GiveawayHandler));
+            let notifier: Arc<dyn Notifier> =
+                Arc::new(DiscordNotifier::new(&runtime.config.discord_token));
+            registry.register(
+                "reminder_due",
+                Arc::new(ReminderHandler::new(notifier.clone())),
+            );
+            registry.register("giveaway_due", Arc::new(GiveawayHandler::new(notifier)));
             registry.register("backup_due", Arc::new(BackupHandler));
+            // Gieo job định kỳ mỗi 15 giây: tự phục hồi sau restart/dead-letter (khóa theo nhịp thời gian).
+            {
+                let seed_repo = SchedulerRepository::new(pool.clone());
+                let seed_shutdown = scheduler_shutdown.clone();
+                let backup_payload = serde_json::json!({
+                    "backup_dir": std::path::Path::new(&runtime.config.data_dir).join("backups").to_string_lossy(),
+                    "stem": "kai"
+                });
+                tokio::spawn(async move {
+                    loop {
+                        let now = chrono::Utc::now().timestamp();
+                        if let Err(error) = seed_recurring(&seed_repo, &backup_payload, now).await {
+                            tracing::warn!(%error, "Không gieo được job định kỳ");
+                        }
+                        tokio::select! {
+                            _ = seed_shutdown.cancelled() => break,
+                            _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
+                        }
+                    }
+                });
+            }
             let registry = Arc::new(registry);
             let shutdown = scheduler_shutdown.clone();
             Some(tokio::spawn(async move {

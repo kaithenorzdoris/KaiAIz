@@ -29,4 +29,5 @@ sqlx.workspace = true
 serenity.workspace = true
 chrono.workspace = true
 getrandom.workspace = true
+sha2.workspace = true
 tokio-util.workspace = true

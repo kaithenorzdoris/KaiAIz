@@ -242,6 +242,12 @@ impl AppConfig {
             ));
         }
 
+        let dashboard_admin_token = env::var("DASHBOARD_ADMIN_TOKEN")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        validate_admin_token(dashboard_admin_token.as_deref())?;
+
         Ok(Self {
             discord_token,
             bot_owner_id,
@@ -276,10 +282,7 @@ impl AppConfig {
             web_host,
             web_enabled,
             scheduler_enabled,
-            dashboard_admin_token: env::var("DASHBOARD_ADMIN_TOKEN")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty()),
+            dashboard_admin_token,
             discord_oauth_client_id: env::var("DISCORD_OAUTH_CLIENT_ID")
                 .ok()
                 .map(|value| value.trim().to_string())
@@ -298,9 +301,31 @@ impl AppConfig {
     }
 }
 
+/// Token admin (nếu có) phải đủ dài và không phải giá trị mặc định/ví dụ; cấu hình yếu thì từ chối khởi động.
+pub fn validate_admin_token(token: Option<&str>) -> KaiResult<()> {
+    const WEAK: [&str; 7] = [
+        "change-me",
+        "changeme",
+        "super-secret-admin-token",
+        "admin",
+        "password",
+        "token",
+        "secret",
+    ];
+    let Some(token) = token else {
+        return Ok(());
+    };
+    if token.chars().count() < 32 || WEAK.iter().any(|w| token.eq_ignore_ascii_case(w)) {
+        return Err(kai_core::KaiError::Config(
+            "DASHBOARD_ADMIN_TOKEN phải dài tối thiểu 32 ký tự và không dùng giá trị mặc định (tạo bằng: openssl rand -hex 32)".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::AppConfig;
+    use super::{validate_admin_token, AppConfig};
     use std::env;
 
     #[test]
@@ -391,5 +416,15 @@ mod tests {
         env::remove_var("SYNC_GUILD_ID");
         env::remove_var("SYNC_GLOBAL_COMMANDS");
         env::remove_var("KAI_DATA_DIR");
+    }
+
+    #[test]
+    fn admin_token_must_be_strong_when_configured() {
+        assert!(validate_admin_token(None).is_ok());
+        assert!(validate_admin_token(Some("short")).is_err());
+        assert!(validate_admin_token(Some("change-me")).is_err());
+        assert!(validate_admin_token(Some(&"a".repeat(31))).is_err());
+        assert!(validate_admin_token(Some(&"a".repeat(32))).is_ok());
+        assert!(validate_admin_token(Some("0123456789abcdef0123456789abcdef")).is_ok());
     }
 }

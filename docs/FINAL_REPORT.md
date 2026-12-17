@@ -1,43 +1,26 @@
-# Báo cáo R0–R8
+# Báo cáo kiểm tra cuối (V7.1)
 
-Các kết luận dưới đây chỉ dựa trên lệnh đã chạy. Baseline R0:
-- fmt/clippy/test/build/audit/deny/bench đã chạy.
-- Test workspace R5: 197 pass, 0 fail.
-- Release cuối và Discord thật chưa được kiểm chứng trong môi trường này.
+Chỉ ghi điều đã chạy và thấy kết quả trong lần kiểm tra này (Rust 1.100.1, Linux).
 
-## Giai đoạn 4 — Kinh tế, game, life và parity
-- Đã có handler repository-backed cho economy, games, business, career, realworld và love.
-- Đã thêm `blackjack/bj`, `roulette`, `fish`, `mine`, `crime`.
-- Đã thêm nhóm tiện ích/community: giveaway, remind, rank/levels, suggest, ticketsetup, embedbuilder, server/channel/user/role/permission/emoji info, clean, announce, countdown, setuplogs và cases.
-- Ma trận parity không còn dòng `chưa làm`.
+## Kết quả chạy thật
+| Lệnh | Kết quả |
+| --- | --- |
+| `cargo fmt --all -- --check` | sạch |
+| `cargo clippy --workspace --all-targets -- -D warnings` | exit 0 |
+| `cargo test --workspace` | **232 test pass, 0 fail** |
+| `cargo build --release --bin kai` | thành công (binary ~31 MB) |
+| Chạy binary không có `DISCORD_TOKEN` | thoát với lỗi cấu hình rõ ràng |
+| Chạy binary với token giả + SIGTERM | nhận tín hiệu, dừng scheduler "gracefully" |
 
-## Giai đoạn 5 — Reset tài khoản
-- Reset dùng migration bền vững `pending_actions`, `reset_history` và `reset_cooldowns`.
-- Slash `/reset` và prefix `!reset/resetcuocdoi/vaymua` tạo xác nhận.
-- Nút xác nhận/hủy có owner check, nonce hash, TTL 120 giây và consume một lần.
-- `EconomyService::reset_account` rollback transaction, reset số dư và dữ liệu được kê khai.
-- Test regression owner-scope/single-use đã pass.
+## Chưa kiểm chứng được
+- Kết nối Discord thật (token, quyền, slash sync, tạo/xóa kênh ticket/nuke, gửi DM nhắc nhở/giveaway): chỉ test với notifier/trait giả; hãy thử trên server thử trước khi chạy chính thức.
+- OAuth Discord, OpenAI/Gemini/Ollama thật.
+- `cargo audit`, `cargo deny`, `gitleaks`, Docker build: không chạy được trong môi trường này.
+- Migration từ dữ liệu Python thật của bạn: chỉ có bản rehearsal trên dữ liệu mẫu.
 
-## Giai đoạn 6 — AI và Web
-- AI safety, memory TTL, prompt/provider/circuit breaker và pending AI action đã có.
-- Web Axum có `/health`, `/ready`, `/healthz`, `/readyz`, `/metrics`, security headers và admin token.
+## Đã sửa/nâng cấp trong lần này
+Xem `CHANGELOG.md` mục 7.1. Tóm tắt: scheduler tự phục hồi và thật sự gửi nhắc nhở/giveaway; `restore`, `nuke`, `ticket*`, `serverinfo`… thành chức năng thật; `duangua`/`bongda` thành game thật; ẩn lỗi nội bộ; giới hạn tốc độ web; token admin mạnh; test DB trong RAM ổn định; dọn file thừa.
 
-## Giai đoạn 7 — Migration
-- Công cụ `tools/migrate_from_python/migrate.py` hỗ trợ `--dry-run`, `--resume`, báo cáo JSON và dừng khi money delta khác 0.
-- Quy trình cutover nằm trong `docs/CUTOVER.md`.
-
-## Giai đoạn 8 — Dọn gói
-- Runtime Python, `.venv`, build artifacts, Dockerfile legacy và tài liệu audit trùng đã được loại.
-- Đã kiểm chứng: `cargo fmt --check`, `cargo test --workspace`, `cargo clippy -D warnings`, `cargo build --release`.
-- `cargo test --workspace`: 190 test pass (8 mới ở reset/economy).
-- Benchmark Criterion đã compile thành công.
-- Rehearsal migration dry-run: source 125, target 125, money delta 0.
-- SQLx đã nâng lên 0.9.1 và libsqlite3-sys lên 0.40.0.
-- `cargo audit`: exit 0 sau khi ignore các advisory legacy của Serenity/rustls và chrono unmaintained không có bản vá.
-- `cargo deny check`: exit 0.
-
-## Chưa kiểm chứng ngoài máy
-- Discord thật và token owner.
-- OpenAI/Gemini/Ollama thật.
-- OAuth Discord chưa được triển khai; start/callback/logout hiện fail closed với HTTP 503.
-- Discord gateway permission/phân trang component thực tế.
+## Còn lại (không chặn vận hành, nên làm tiếp)
+- Cooldown dài chưa lưu DB (bảng `cooldowns` chưa dùng); V-10/V-12/V-14 còn một phần (xem SECURITY.md).
+- Chưa có lệnh log kênh (`setuplogs`) và `rank` hiển thị theo hạ tầng sẵn có.

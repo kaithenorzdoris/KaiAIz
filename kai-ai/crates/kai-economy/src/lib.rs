@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod minigames;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

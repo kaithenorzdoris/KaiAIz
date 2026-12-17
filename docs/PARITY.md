@@ -46,9 +46,21 @@
 | Lệnh Python | File:Line | Lệnh Rust tương ứng | Trạng thái | Ghi chú |
 | --- | --- | --- | --- | --- |
 | `warn`, `warnings`, `delwarn`, `ban`, `unban`, `kick`, `mute`, `unmute`, `xoa`/`purge`, `lock`, `unlock`, `slowmode` | `admin.py:189-362` | `lib.rs:3115-3208,4794-4896` | ✅ | |
-| `nuke`, `lockdown`, `unlockdown`, `role`, `setmod`, `setadmin`, `delperm` | `admin.py:375-521` | `lock`, `unlock`, `slowmode`, `admin` | 🔁 | Không chấp nhận nuke không xác nhận; RBAC giữ cho subcommand |
+| `nuke` | `admin.py:375` | `nuke` (`live.rs`) | ✅ | Xác nhận 60 giây, tạo kênh mới trước rồi mới xóa kênh cũ |
+| `lockdown`, `unlockdown`, `role`, `setmod`, `setadmin`, `delperm` | `admin.py:375-521` | `lock`, `unlock`, `slowmode`, `admin` | 🔁 | RBAC giữ cho subcommand |
 | `help`, `status`, `uptime`, `ping`, `math`, `timestamp`, `color`, `random`, `id`, `inviteinfo`, `choose`, `roll`, `8ball`, `say`, `embed`, `poll`, `afk`, `health` | `system.py`, `utility_pro.py`, `kai_premium.py` | `lib.rs:1938-2225` | ✅ | Gộp `ping` trùng ở `system` + `kai_premium` thành 1 |
-| `giveaway`, `remind`, `rank`, `levels`, `suggest`, `ticketsetup`, `backupkai`, `embedbuilder`, `serverinfo`, `userinfo`, `avatar`, `roleinfo`, `channelinfo`, `perms`, `emojiinfo`, `clean`, `announce`, `countdown`, `todo`, `tag`, `kaiconfig` | `kai_premium.py:741-1234`, `utility_pro.py:259-426` | `lib.rs` utility handlers | 🔁 | Các handler ưu tiên dữ liệu; todo/tag/kaiconfig còn là alias cấu hình |
-| `setup` (`logs.py:98`) vs `setup-logs` (`logs_center.py:192`), `logstatus`, `loginfo`, `case`, `cases` | `logs*.py` | `setuplogs`, `case`, `cases` (`lib.rs`) | 🔁 | Đã gộp setup thành `setuplogs`; case/cases có handler |
+| `giveaway`, `gjoin` | `kai_premium.py` | `giveaway`, `gjoin` (`lib.rs` + scheduler `GiveawayHandler`) | ✅ | Chọn nhiều người thắng bằng CSPRNG, thông báo thật |
+| `remind` | `utility_pro.py` | `remind` + scheduler `ReminderHandler` | ✅ | Gửi kênh, dự phòng DM, thử lại |
+| `ticketsetup`, `ticketclose` | `kai_premium.py` | `live.rs` | ✅ | Tạo/xóa kênh riêng tư thật |
+| `serverinfo`, `userinfo`, `avatar`, `roleinfo`, `channelinfo`, `perms`, `emojiinfo` | `utility_pro.py` | `live.rs` | ✅ | Dữ liệu thật từ Discord API |
+| `clean`, `suggest`, `rank`, `levels`, `announce`, `countdown`, `backupkai`, `todo`, `tag`, `kaiconfig` | `kai_premium.py`, `utility_pro.py` | `lib.rs` | ✅ | `clean` dùng nhánh purge; `suggest` lưu DB |
+| `setup`/`setup-logs`, `logstatus`, `loginfo`, `case` | `logs*.py` | — | 🗑 | Không có hạ tầng log kênh; đã bỏ lệnh giả. `cases` giữ nguyên |
 | `reload`, `loadcog`, `unloadcog` | `system.py:502-536` | `config` hot-reload | 🗑 | Không áp dụng cho binary Rust tĩnh (thay bằng hot-reload config) |
 | `sync`, `shutdown`, `invite`, `sysinfo` | `system.py:232-566` | `status`, `botinfo`, `invite` | 🔁 | `sync` được thực thi khi khởi động; `shutdown` chỉ Owner qua quy trình vận hành |
+
+## 6. Bổ sung phiên bản 7.1
+| Lệnh Python | Lệnh Rust | Trạng thái | Ghi chú |
+| --- | --- | --- | --- |
+| `duangua` | `duangua` (`kai-economy/src/minigames.rs`) | ✅ | 6 ngựa, tỷ lệ công bố, nhà cái giữ 5% (trước đây chỉ là tung đồng xu 50/50) |
+| `bongda` | `bongda` | ✅ | Trận cố định theo khung 10 phút, 3 cửa có tỷ lệ |
+| `restore` | `restore` + `restore.rs` + `main.rs` | ✅ | Hai bước, áp dụng khi khởi động lại |

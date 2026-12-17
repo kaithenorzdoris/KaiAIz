@@ -68,8 +68,15 @@ pub async fn open_sqlite_db(url: impl AsRef<str>) -> Result<SqlitePool> {
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(15));
 
+    // Bộ nhớ dùng chung (`:memory:`) chia sẻ cache giữa các kết nối nên nhiều kết nối ghi schema cùng lúc
+    // gây lỗi "database schema is locked". DB trong RAM chỉ dùng cho test/dev nên dùng đúng một kết nối.
+    let max_connections = if normalized_url.contains(":memory:") {
+        1
+    } else {
+        10
+    };
     let pool = SqlitePoolOptions::new()
-        .max_connections(10)
+        .max_connections(max_connections)
         .connect_with(options)
         .await?;
 

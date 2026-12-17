@@ -21,5 +21,15 @@ Tài liệu này ghi lại các quyết định kỹ thuật và giả định a
 - **Bối cảnh:** Python dùng nhiều file SQLite (`economy.db`, `kai_core.db`, `kai_logs.db`, `community_chat.db`, `ai_schedules.db`), trong khi Rust dùng một file duy nhất `data/kai.sqlite3`.
 - **Quyết định:** Công cụ `tools/migrate_from_python` chỉ đọc (read-only) các DB Python cũ, hợp nhất vào `data/kai.sqlite3` qua schema migration đánh số (`migrations/0001_*.sql`), và đối chiếu tổng tiền, số user, tổng cổ phần từng công ty trước khi cutover.
 
-## 5. Phạm vi dọn dẹp
-- **Quyết định:** Giữ lại runtime Python (`main.py`, `keep_alive.py`, `cogs/`, `kai_core/`) cho tới hết Giai đoạn 7 (sau khi parity 100% và rehearsal migrate thành công). Toàn bộ việc xóa file Python cũ và 10+ file audit trùng lặp sẽ thực hiện ở Giai đoạn 8.
+## 5. Phạm vi dọn dẹp (đã hoàn tất)
+- Runtime Python (`main.py`, `keep_alive.py`, `cogs/`, `kai_core/`, `web/`), `.venv`, `uv.lock`, các file audit/plan trùng đã bị xóa; xem `REMOVED.md`.
+- Chỉ giữ `tools/migrate_from_python/migrate.py` để nhập dữ liệu cũ một lần.
+
+## 6. Lệnh cần Discord API chạy ngoài lớp `execute_command`
+`serverinfo`, `userinfo`, `avatar`, `roleinfo`, `channelinfo`, `perms`, `emojiinfo`, `ticketsetup`, `ticketclose`, `nuke`, `clean` cần HTTP Discord nên được xử lý trong `kai-discord/src/live.rs` và luồng message/slash; đường `execute_command` chỉ trả hướng dẫn (không bao giờ trả dữ liệu giả).
+
+## 7. Khôi phục database áp dụng khi khởi động lại
+Không thể thay file SQLite đang mở một cách an toàn; do đó `!restore` chỉ dàn dựng file và `main.rs` áp dụng trước khi mở pool.
+
+## 8. Minigame
+`duangua` và `bongda` dùng RNG hệ điều hành, số nguyên, nhà cái giữ 5% (kỳ vọng hoàn trả ≤ 95%), cược tối đa 100.000.000 VNĐ. Logic thuần nằm ở `kai-economy/src/minigames.rs` và được test bằng phân số chính xác.

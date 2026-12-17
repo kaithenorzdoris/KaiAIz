@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod live;
 pub mod pending_actions;
+pub mod restore;
 
 use anyhow::{anyhow, Result};
 use kai_ai::{
@@ -27,6 +29,7 @@ use kai_database::{
     realworld::RealWorldRepository,
     repositories::{CommunityRepository, GuildRepository, UserProfileRepository, UserRepository},
 };
+use kai_economy::minigames;
 use pending_actions::AiAction;
 use serenity::all::{
     ButtonStyle, Command, CommandDataOptionValue, CommandOptionType, ComponentInteraction,
@@ -1199,7 +1202,6 @@ impl BotRuntime {
             .get_balance(user_id)
             .await?
             .ok_or_else(|| anyhow!("economy account disappeared after it was initialized"))?;
-        let now = chrono::Utc::now().timestamp();
 
         match dispatch.command.as_str() {
             "economy" => {
@@ -1416,7 +1418,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("TÀI XỈU", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "chanle" => {
@@ -1441,7 +1447,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("CHẴN LẺ", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "coinflip" => {
@@ -1466,7 +1476,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("ĐỒNG XU", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "dice" => {
@@ -1490,7 +1504,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("LẮC XÚC XẮC", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "slots" => {
@@ -1514,7 +1532,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("KAI SLOTS", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "baucua" => {
@@ -1539,7 +1561,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("BẦU CUA", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "rps" => {
@@ -1564,7 +1590,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("OẲN TÙ TÌ", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "blackjack" | "bj" => {
@@ -1581,7 +1611,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("BLACKJACK", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "roulette" => {
@@ -1599,7 +1633,11 @@ impl BotRuntime {
                         dispatch,
                         format_game_outcome("ROULETTE", &outcome),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "fish" => match services.games.play_fish(user_id).await {
@@ -1612,7 +1650,11 @@ impl BotRuntime {
                         format_currency(balance_after)
                     ),
                 )),
-                Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                Err(err) => Ok(command_outcome(
+                    false,
+                    dispatch,
+                    format!("❌ {}", public_error(&err)),
+                )),
             },
             "mine" => match services.games.play_mine(user_id).await {
                 Ok((result, reward, balance_after)) => Ok(command_outcome(
@@ -1624,7 +1666,11 @@ impl BotRuntime {
                         format_currency(balance_after)
                     ),
                 )),
-                Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                Err(err) => Ok(command_outcome(
+                    false,
+                    dispatch,
+                    format!("❌ {}", public_error(&err)),
+                )),
             },
             "crime" => match services.games.play_crime(user_id).await {
                 Ok((success, reward, balance_after)) => {
@@ -1643,54 +1689,177 @@ impl BotRuntime {
                         ),
                     ))
                 }
-                Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                Err(err) => Ok(command_outcome(
+                    false,
+                    dispatch,
+                    format!("❌ {}", public_error(&err)),
+                )),
             },
-            "duangua" | "bongda" => {
-                let Some(bet) = parse_economy_amount(&context.payload, balance.balance) else {
+            "duangua" => {
+                let args: Vec<&str> = context.payload.split_whitespace().collect();
+                let odds_line = |i: usize, name: &str, weight: u32| {
+                    let odds = minigames::horse_odds_x100(i).unwrap_or(0);
+                    format!(
+                        "`{}` **{name}** — thắng {weight}% · trả x{}.{:02}",
+                        i + 1,
+                        odds / 100,
+                        odds % 100
+                    )
+                };
+                let Some(pick) = args.get(1).and_then(|a| minigames::parse_horse_pick(a)) else {
+                    let table = minigames::HORSES
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (name, weight))| odds_line(i, name, *weight))
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     return Ok(command_outcome(
-                        false,
+                        args.is_empty(),
                         dispatch,
-                        "Cách dùng: `duangua <tiền>` hoặc `bongda <tiền>`.".to_string(),
+                        format!("🏇 **Đua ngựa** — dùng `!duangua <tiền> <số ngựa 1-6>`\n{table}\nNhà cái giữ 5%, cược tối đa {} VNĐ.", format_currency(minigames::MAX_MINIGAME_BET)),
                     ));
                 };
-                let mut random = [0u8; 8];
-                if getrandom::getrandom(&mut random).is_err() {
+                let bet = match validate_minigame_bet(args[0], balance.balance) {
+                    Ok(bet) => bet,
+                    Err(message) => return Ok(command_outcome(false, dispatch, message)),
+                };
+                let mut rolls = [0u64; 6];
+                for roll in rolls.iter_mut() {
+                    *roll = secure_random_u64()?;
+                }
+                let Some(race) = minigames::run_horse_race(bet, pick, &rolls) else {
                     return Ok(command_outcome(
                         false,
                         dispatch,
-                        "Không thể tạo kết quả ngẫu nhiên an toàn.".to_string(),
+                        "❌ Không thể tạo ván đua hợp lệ.".to_string(),
                     ));
-                }
-                let won = u64::from_le_bytes(random) % 2 == 0;
-                let delta = if won { bet } else { -bet };
+                };
+                let nonce = secure_random_u64()?;
                 match services
                     .economy
                     .adjust_balance(
                         user_id,
-                        delta,
-                        dispatch.command.as_str(),
-                        "Kết quả game có bảo mật",
-                        Some(&format!("{}-{raw_user_id}-{}", dispatch.command, now)),
+                        race.net,
+                        "duangua",
+                        "Đua ngựa",
+                        Some(&format!("duangua-{raw_user_id}-{nonce:016x}")),
                     )
                     .await
                 {
-                    Ok(outcome) => Ok(command_outcome(
-                        true,
-                        dispatch,
-                        format!(
-                            "{} **{}** — Kết quả: {} · Số dư mới: {}",
-                            if won { "🏆" } else { "💥" },
-                            dispatch.command,
-                            if won { "thắng" } else { "thua" },
-                            format_currency(outcome.balance)
-                        ),
-                    )),
+                    Ok(outcome) => {
+                        let podium = race
+                            .finish_order
+                            .iter()
+                            .take(3)
+                            .zip(["🥇", "🥈", "🥉"])
+                            .map(|(h, medal)| format!("{medal} {}", minigames::HORSES[*h].0))
+                            .collect::<Vec<_>>()
+                            .join("  ");
+                        let verdict = if race.won {
+                            format!("🏆 Thắng **+{} VNĐ**", format_currency(race.net))
+                        } else {
+                            format!("💥 Thua **-{} VNĐ**", format_currency(bet))
+                        };
+                        Ok(command_outcome(
+                            true,
+                            dispatch,
+                            format!(
+                                "🏇 **Đua ngựa** — bạn cược **{}** VNĐ vào **{}**\n{podium}\n{verdict} · Ví mới: **{}** VNĐ",
+                                format_currency(bet),
+                                minigames::HORSES[pick].0,
+                                format_currency(outcome.balance)
+                            ),
+                        ))
+                    }
                     Err(error) => {
-                        tracing::warn!(%error, "V-04: duangua/bongda economy mutation rejected");
+                        tracing::warn!(%error, "duangua economy mutation rejected");
                         Ok(command_outcome(
                             false,
                             dispatch,
                             "Giao dịch game không thể hoàn tất lúc này. Mã lỗi: `GAME-1001`."
+                                .to_string(),
+                        ))
+                    }
+                }
+            }
+            "bongda" => {
+                let slot = (chrono::Utc::now().timestamp().max(0) as u64) / 600;
+                let fixture = minigames::fixture_for_slot(slot);
+                let (home, away) = (
+                    minigames::TEAMS[fixture.home].0,
+                    minigames::TEAMS[fixture.away].0,
+                );
+                let odds = |side| {
+                    let x = fixture.odds_x100(side);
+                    format!("x{}.{:02}", x / 100, x % 100)
+                };
+                let args: Vec<&str> = context.payload.split_whitespace().collect();
+                let Some(side) = args.get(1).and_then(|a| minigames::parse_side(a)) else {
+                    return Ok(command_outcome(
+                        args.is_empty(),
+                        dispatch,
+                        format!(
+                            "⚽ **Trận hiện tại:** {home} (nhà) vs {away} (khách) — đổi trận <t:{}:R>\n🏠 `nha` thắng {}.{}% · trả {}\n🤝 `hoa` {}.{}% · trả {}\n✈️ `khach` thắng {}.{}% · trả {}\nDùng `!bongda <tiền> <nha|hoa|khach>`. Nhà cái giữ 5%, cược tối đa {} VNĐ.",
+                            (slot + 1) * 600,
+                            fixture.permille.0 / 10, fixture.permille.0 % 10, odds(minigames::Side::Home),
+                            fixture.permille.1 / 10, fixture.permille.1 % 10, odds(minigames::Side::Draw),
+                            fixture.permille.2 / 10, fixture.permille.2 % 10, odds(minigames::Side::Away),
+                            format_currency(minigames::MAX_MINIGAME_BET)
+                        ),
+                    ));
+                };
+                let bet = match validate_minigame_bet(args[0], balance.balance) {
+                    Ok(bet) => bet,
+                    Err(message) => return Ok(command_outcome(false, dispatch, message)),
+                };
+                let Some(result) = minigames::play_match(
+                    &fixture,
+                    bet,
+                    side,
+                    secure_random_u64()?,
+                    secure_random_u64()?,
+                ) else {
+                    return Ok(command_outcome(
+                        false,
+                        dispatch,
+                        "❌ Không thể tạo trận đấu hợp lệ.".to_string(),
+                    ));
+                };
+                let nonce = secure_random_u64()?;
+                match services
+                    .economy
+                    .adjust_balance(
+                        user_id,
+                        result.net,
+                        "bongda",
+                        "Dự đoán bóng đá",
+                        Some(&format!("bongda-{raw_user_id}-{nonce:016x}")),
+                    )
+                    .await
+                {
+                    Ok(outcome) => {
+                        let verdict = if result.won {
+                            format!("🏆 Đoán đúng **+{} VNĐ**", format_currency(result.net))
+                        } else {
+                            format!("💥 Đoán sai **-{} VNĐ**", format_currency(bet))
+                        };
+                        Ok(command_outcome(
+                            true,
+                            dispatch,
+                            format!(
+                                "⚽ **{home} {} - {} {away}**\n{verdict} · Ví mới: **{}** VNĐ",
+                                result.home_goals,
+                                result.away_goals,
+                                format_currency(outcome.balance)
+                            ),
+                        ))
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "bongda economy mutation rejected");
+                        Ok(command_outcome(
+                            false,
+                            dispatch,
+                            "Giao dịch game không thể hoàn tất lúc này. Mã lỗi: `GAME-1002`."
                                 .to_string(),
                         ))
                     }
@@ -1844,7 +2013,7 @@ impl BotRuntime {
                             format_currency(new_balance)
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "totnghiep" => {
@@ -1856,7 +2025,7 @@ impl BotRuntime {
                             "🎓 **CHÚC MỪNG BẠN ĐÃ TỐT NGHIỆP!**\nBạn đã chính thức nhận được **{title}** (+25 Uy tín)!\nBây giờ bạn có thể ứng tuyển các vị trí cao cấp hơn bằng `!vieclam`."
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "vieclam" => {
@@ -1888,7 +2057,7 @@ impl BotRuntime {
                             format_currency(salary)
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "thangchuc" => {
@@ -1901,7 +2070,7 @@ impl BotRuntime {
                             format_currency(salary)
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "nghiviec" => {
@@ -1990,7 +2159,7 @@ impl BotRuntime {
                             format_currency(balance_after)
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "tudon" => {
@@ -2031,7 +2200,7 @@ impl BotRuntime {
                             "🍽️ Bạn đã thưởng thức món **{name}**!\n❤️ Sức khỏe: **{hp}/100** | ⚡ Năng lượng: **{energy}/100**."
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "laisuat" => {
@@ -2084,7 +2253,7 @@ impl BotRuntime {
                             acc.term_days
                         ),
                     )),
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&err)))),
                 }
             }
             "rutso" => {
@@ -2119,7 +2288,11 @@ impl BotRuntime {
                             ),
                         ))
                     }
-                    Err(err) => Ok(command_outcome(false, dispatch, format!("❌ {err}"))),
+                    Err(err) => Ok(command_outcome(
+                        false,
+                        dispatch,
+                        format!("❌ {}", public_error(&err)),
+                    )),
                 }
             }
             "socuatoi" => {
@@ -2203,9 +2376,9 @@ impl BotRuntime {
                 }
                 let nonce = nonce_bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
                 let expires_at = chrono::Utc::now().timestamp().saturating_add(120);
-                match services.economy.create_reset_action(user_id as i64, &nonce, expires_at).await {
+                match services.economy.create_reset_action(to_database_id(user_id, "user")?, &nonce, expires_at).await {
                     Ok((action_id, _snapshot_hash)) => {
-                        let snapshot = match services.economy.snapshot_reset(user_id as i64).await {
+                        let snapshot = match services.economy.snapshot_reset(to_database_id(user_id, "user")?).await {
                             Ok(snapshot) => snapshot,
                             Err(error) => {
                                 tracing::warn!(%error, "RST-1009: cannot read reset snapshot");
@@ -2306,7 +2479,7 @@ impl BotRuntime {
                     return Ok(command_outcome(
                         false,
                         dispatch,
-                        format!("❌ Không tính được: **{error}**"),
+                        format!("❌ Không tính được: **{}**", public_error(&error)),
                     ));
                 }
             },
@@ -2568,7 +2741,7 @@ impl BotRuntime {
                 let _ = services
                     .audit
                     .append(
-                        caller_id as i64,
+                        to_database_id(caller_id, "caller")?,
                         None,
                         "backup",
                         &serde_json::json!({}),
@@ -2623,91 +2796,234 @@ impl BotRuntime {
                 let Some(guild_id) = context.guild_id else {
                     return Ok(command_outcome(false, dispatch, "Lệnh giveaway cần chạy trong server.".to_string()));
                 };
+                let caller = context.user_id.unwrap_or(0);
+                if !(context.is_admin || context.is_mod || self.config.is_owner(caller)) {
+                    return Ok(command_outcome(false, dispatch, "❌ Chỉ quản trị viên mới được tạo giveaway.".to_string()));
+                }
                 let parts: Vec<&str> = context.payload.split('|').map(str::trim).collect();
-                if parts.len() < 2 {
+                let prize = parts.get(1).map(|p| kai_scheduler::sanitize_user_text(p, 100)).unwrap_or_default();
+                if parts.len() < 2 || prize.trim().is_empty() {
                     return Ok(command_outcome(false, dispatch, "Dùng `!giveaway <phút>|<giải thưởng>|<số người thắng>`.".to_string()));
                 }
-                let minutes = parts[0].parse::<i64>().unwrap_or(0).clamp(1, 30*24*60);
-                let prize = parts[1];
+                let minutes = parts[0].parse::<i64>().unwrap_or(0).clamp(1, 30 * 24 * 60);
                 let winner_count = parts.get(2).and_then(|v| v.parse::<i64>().ok()).unwrap_or(1).clamp(1, 100);
                 let services = self.command_services()?;
+                let guild_db = to_database_id(guild_id, "guild")?;
+                let active: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM giveaways WHERE guild_id=? AND status='active'")
+                    .bind(guild_db)
+                    .fetch_one(&services.pool)
+                    .await?;
+                if active >= 10 {
+                    return Ok(command_outcome(false, dispatch, "❌ Server đang có 10 giveaway hoạt động, hãy đợi bớt kết thúc.".to_string()));
+                }
                 let now = chrono::Utc::now().timestamp();
-                sqlx::query(
+                let ends_at = now.saturating_add(minutes.saturating_mul(60));
+                let giveaway_id = sqlx::query(
                     "INSERT INTO giveaways(guild_id, channel_id, host_id, prize, winner_count, ends_at, created_at)
-                     VALUES(?, 0, ?, ?, ?, ?, ?)",
+                     VALUES(?, ?, ?, ?, ?, ?, ?)",
                 )
-                .bind(guild_id as i64)
-                .bind(context.user_id.unwrap_or(0) as i64)
-                .bind(prize)
+                .bind(guild_db)
+                .bind(to_database_id(context.channel_id.unwrap_or(0), "channel")?)
+                .bind(to_database_id(caller, "host")?)
+                .bind(&prize)
                 .bind(winner_count)
-                .bind(now.saturating_add(minutes.saturating_mul(60)))
+                .bind(ends_at)
                 .bind(now)
                 .execute(&services.pool)
-                .await?;
-                format!("🎉 **Giveaway đã tạo**\nGiải: **{prize}**\nThời hạn: **{minutes} phút**\nNgười thắng: **{winner_count}**")
+                .await?
+                .last_insert_rowid();
+                format!("🎉 **Giveaway #{giveaway_id} đã tạo**\nGiải: **{prize}**\nKết thúc: <t:{ends_at}:R>\nNgười thắng: **{winner_count}**\nTham gia bằng `!gjoin {giveaway_id}`")
+            }
+            "gjoin" => {
+                let Some(guild_id) = context.guild_id else {
+                    return Ok(command_outcome(false, dispatch, "Lệnh gjoin cần chạy trong server.".to_string()));
+                };
+                let Ok(giveaway_id) = context.payload.trim().trim_start_matches('#').parse::<i64>() else {
+                    return Ok(command_outcome(false, dispatch, "Dùng `!gjoin <id giveaway>`.".to_string()));
+                };
+                let services = self.command_services()?;
+                let row: Option<(i64, i64, String)> =
+                    sqlx::query_as("SELECT guild_id, ends_at, status FROM giveaways WHERE id=?")
+                        .bind(giveaway_id)
+                        .fetch_optional(&services.pool)
+                        .await?;
+                let now = chrono::Utc::now().timestamp();
+                let valid = row.is_some_and(|(g, ends_at, status)| {
+                    g == to_database_id(guild_id, "guild").unwrap_or(-1) && status == "active" && ends_at > now
+                });
+                if !valid {
+                    return Ok(command_outcome(false, dispatch, "❌ Không có giveaway đang diễn ra với ID đó trong server này.".to_string()));
+                }
+                let joined = sqlx::query(
+                    "INSERT OR IGNORE INTO giveaway_entries(giveaway_id, user_id, created_at) VALUES(?, ?, ?)",
+                )
+                .bind(giveaway_id)
+                .bind(to_database_id(context.user_id.unwrap_or(0), "user")?)
+                .bind(now)
+                .execute(&services.pool)
+                .await?
+                .rows_affected();
+                let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM giveaway_entries WHERE giveaway_id=?")
+                    .bind(giveaway_id)
+                    .fetch_one(&services.pool)
+                    .await?;
+                if joined == 0 {
+                    format!("ℹ️ Bạn đã tham gia giveaway #{giveaway_id} rồi ({total} người tham gia).")
+                } else {
+                    format!("✅ Đã tham gia giveaway #{giveaway_id}! Hiện có **{total}** người tham gia.")
+                }
             }
             "remind" => {
-                let Some(guild_id) = context.guild_id else {
-                    return Ok(command_outcome(false, dispatch, "Lệnh remind cần chạy trong server.".to_string()));
-                };
                 let mut parts = context.payload.split_whitespace();
                 let delay = parts.next().unwrap_or("");
-                let message = parts.collect::<Vec<_>>().join(" ");
+                let message = kai_scheduler::sanitize_user_text(&parts.collect::<Vec<_>>().join(" "), 500);
                 let seconds = parse_duration_seconds(delay);
-                if seconds <= 0 || message.is_empty() {
-                    return Ok(command_outcome(false, dispatch, "Dùng `!remind 30m Nhớ họp` hoặc `!remind 2h Làm việc`.".to_string()));
+                if !(10..=365 * 86_400).contains(&seconds) || message.trim().is_empty() {
+                    return Ok(command_outcome(false, dispatch, "Dùng `!remind 30m Nhớ họp` (từ 10 giây đến 365 ngày; đơn vị s/m/h/d).".to_string()));
                 }
                 let services = self.command_services()?;
+                let user_db = to_database_id(context.user_id.unwrap_or(0), "user")?;
+                let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reminders WHERE user_id=? AND status='pending'")
+                    .bind(user_db)
+                    .fetch_one(&services.pool)
+                    .await?;
+                if pending >= 25 {
+                    return Ok(command_outcome(false, dispatch, "❌ Bạn đang có 25 nhắc nhở chờ, hãy đợi bớt đến hạn.".to_string()));
+                }
                 let now = chrono::Utc::now().timestamp();
-                sqlx::query(
+                let remind_at = now.saturating_add(seconds);
+                let id = sqlx::query(
                     "INSERT INTO reminders(user_id, guild_id, channel_id, message, remind_at, created_at)
-                     VALUES(?, ?, 0, ?, ?, ?)",
+                     VALUES(?, ?, ?, ?, ?, ?)",
                 )
-                .bind(context.user_id.unwrap_or(0) as i64)
-                .bind(guild_id as i64)
+                .bind(user_db)
+                .bind(to_database_id(context.guild_id.unwrap_or(0), "guild")?)
+                .bind(to_database_id(context.channel_id.unwrap_or(0), "channel")?)
                 .bind(&message)
-                .bind(now.saturating_add(seconds))
+                .bind(remind_at)
                 .bind(now)
                 .execute(&services.pool)
-                .await?;
-                format!("⏰ Đã đặt nhắc nhở sau **{delay}**: {message}")
+                .await?
+                .last_insert_rowid();
+                format!("⏰ Đã đặt nhắc nhở #{id} <t:{remind_at}:R>: {message}")
             }
             "suggest" => {
                 let text = context.payload.trim();
                 if text.is_empty() {
-                    return Ok(command_outcome(false, dispatch, "Nhập nội dung đề xuất sau lệnh.".to_string()));
+                    return Ok(command_outcome(false, dispatch, "Dùng `!suggest <nội dung>`.".to_string()));
                 }
-                format!("💡 **Đề xuất của người dùng**\n{text}")
-            }
-            "ticketsetup" => {
-                let topic = if context.payload.trim().is_empty() { "Hỗ trợ".to_string() } else { context.payload.trim().to_string() };
-                let Some(guild_id) = context.guild_id else {
-                    return Ok(command_outcome(false, dispatch, "Ticket cần chạy trong server.".to_string()));
-                };
                 let services = self.command_services()?;
-                let now = chrono::Utc::now().timestamp();
                 sqlx::query(
-                    "INSERT INTO tickets(guild_id, channel_id, owner_id, topic, created_at)
-                     VALUES(?, 0, ?, ?, ?)",
+                    "CREATE TABLE IF NOT EXISTS suggestions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        guild_id INTEGER NOT NULL,
+                        user_id INTEGER NOT NULL,
+                        content TEXT NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )",
                 )
-                .bind(guild_id as i64)
-                .bind(context.user_id.unwrap_or(0) as i64)
-                .bind(topic)
-                .bind(now)
                 .execute(&services.pool)
                 .await?;
-                format!("🎫 **Ticket đã thiết lập**\nChủ đề: **{}**", context.payload.trim())
+                let caller = context.user_id.unwrap_or(0);
+                let guild_db = to_database_id(context.guild_id.unwrap_or(0), "guild")?;
+                if text.eq_ignore_ascii_case("list") {
+                    if !(context.is_admin || context.is_mod || self.config.is_owner(caller)) {
+                        return Ok(command_outcome(false, dispatch, "❌ Chỉ quản trị viên mới xem được danh sách đề xuất.".to_string()));
+                    }
+                    let rows: Vec<(i64, i64, String)> = sqlx::query_as(
+                        "SELECT id, user_id, content FROM suggestions WHERE guild_id=? ORDER BY id DESC LIMIT 10",
+                    )
+                    .bind(guild_db)
+                    .fetch_all(&services.pool)
+                    .await?;
+                    if rows.is_empty() {
+                        return Ok(command_outcome(true, dispatch, "💡 Chưa có đề xuất nào.".to_string()));
+                    }
+                    let lines = rows
+                        .into_iter()
+                        .map(|(id, user, content)| format!("`#{id}` <@{user}>: {}", kai_scheduler::sanitize_user_text(&content, 150)))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Ok(command_outcome(true, dispatch, format!("💡 **Đề xuất gần đây**\n{lines}")));
+                }
+                let now = chrono::Utc::now().timestamp();
+                let user_db = to_database_id(caller, "user")?;
+                let recent: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM suggestions WHERE user_id=? AND created_at > ?")
+                    .bind(user_db)
+                    .bind(now - 3_600)
+                    .fetch_one(&services.pool)
+                    .await?;
+                if recent >= 5 {
+                    return Ok(command_outcome(false, dispatch, "❌ Bạn đã gửi 5 đề xuất trong 1 giờ qua, hãy thử lại sau.".to_string()));
+                }
+                let id = sqlx::query("INSERT INTO suggestions(guild_id, user_id, content, created_at) VALUES(?, ?, ?, ?)")
+                    .bind(guild_db)
+                    .bind(user_db)
+                    .bind(kai_scheduler::sanitize_user_text(text, 1_000))
+                    .bind(now)
+                    .execute(&services.pool)
+                    .await?
+                    .last_insert_rowid();
+                format!("💡 Đã ghi nhận đề xuất **#{id}**. Cảm ơn bạn!")
+            }
+            "ticketsetup" | "ticketclose" => {
+                return Ok(command_outcome(
+                    false,
+                    dispatch,
+                    "ℹ️ Ticket tạo/xóa kênh Discord nên chỉ chạy trong server (dùng `!ticketsetup` hoặc slash).".to_string(),
+                ));
             }
             "restore" => {
                 let caller_id = context.user_id.unwrap_or(0);
                 if !self.config.is_owner(caller_id) {
-                    return Ok(command_outcome(
-                        false,
-                        dispatch,
-                        "Chỉ Bot Owner mới có quyền khôi phục database.".to_string(),
-                    ));
+                    return Ok(command_outcome(false, dispatch, "Chỉ Bot Owner mới có quyền khôi phục database.".to_string()));
                 }
-                "Khôi phục yêu cầu xác nhận hai bước. Lệnh vẫn đang chờ component/modal trong bản triển khai hiện tại.".to_string()
+                let services = self.command_services()?;
+                let data_dir = Path::new(&self.config.data_dir);
+                let backup_dir = data_dir.join("backups");
+                let mut args = context.payload.split_whitespace();
+                let Some(name) = args.next() else {
+                    let list = restore::list_backups(&backup_dir, 10);
+                    let lines = if list.is_empty() {
+                        "• Chưa có bản sao lưu nào (dùng `!backup`).".to_string()
+                    } else {
+                        list.iter().map(|(n, size)| format!("• `{n}` ({size} bytes)")).collect::<Vec<_>>().join("\n")
+                    };
+                    return Ok(command_outcome(true, dispatch, format!("♻️ **Khôi phục database**\nDùng `!restore <tên file>` rồi nhập lại kèm mã xác nhận.\n{lines}")));
+                };
+                let backup = match restore::resolve_backup(&backup_dir, name) {
+                    Ok(path) => path,
+                    Err(error) => return Ok(command_outcome(false, dispatch, format!("❌ {}", public_error(&error)))),
+                };
+                let (sha, size) = restore::file_sha256(&backup)?;
+                if !restore::integrity_ok(&backup).await.unwrap_or(false) {
+                    return Ok(command_outcome(false, dispatch, "❌ File sao lưu không qua kiểm tra toàn vẹn, từ chối khôi phục.".to_string()));
+                }
+                let expected = restore::confirmation_code(&sha);
+                if args.next() != Some(expected.as_str()) {
+                    return Ok(command_outcome(true, dispatch, format!(
+                        "⚠️ **Xác nhận khôi phục** `{name}` ({size} bytes, SHA-256 `{}…`, integrity ✅).\nToàn bộ dữ liệu hiện tại sẽ được thay thế khi bot khởi động lại (bản hiện tại được giữ lại).\nĐể tiếp tục gõ: `!restore {name} {expected}`",
+                        &sha[..16]
+                    )));
+                }
+                // Dàn dựng trước, sao lưu an toàn sau (tránh việc dọn bản cũ xóa nhầm file đang chọn).
+                let staged = restore::stage_restore(data_dir, &backup)?;
+                let safety = kai_database::migration::backup_database_online(&services.pool, &backup_dir, "kai").await?;
+                let _ = services
+                    .audit
+                    .append(
+                        to_database_id(caller_id, "owner")?,
+                        None,
+                        "restore_staged",
+                        &serde_json::json!({}),
+                        &serde_json::json!({"source": name, "sha256": sha, "safety_backup": safety.path.to_string_lossy()}),
+                    )
+                    .await;
+                format!(
+                    "✅ Đã chuẩn bị khôi phục `{name}` (`{}`).\nBản an toàn của DB hiện tại: `{}`.\n**Khởi động lại bot** để áp dụng.",
+                    staged.display(),
+                    safety.path.display()
+                )
             }
             "resetinfo" => {
                 if !context.is_admin && !self.config.is_owner(context.user_id.unwrap_or(0)) {
@@ -2736,8 +3052,8 @@ impl BotRuntime {
             }
             "rank" | "levels" => {
                 if let Some(user_id) = context.user_id {
-                    let guild_id = context.guild_id.unwrap_or(0) as i64;
-                    let profile = self.command_services()?.profiles.get_profile(user_id as i64, guild_id).await?;
+                    let guild_id = to_database_id(context.guild_id.unwrap_or(0), "guild")?;
+                    let profile = self.command_services()?.profiles.get_profile(to_database_id(user_id, "user")?, guild_id).await?;
                     if let Some(profile) = profile {
                         format!("🏅 **Cấp độ**\nCấp: `{}`\nXP: `{}`", profile.level, profile.xp)
                     } else {
@@ -2747,11 +3063,9 @@ impl BotRuntime {
                     "Không xác định được người dùng.".to_string()
                 }
             }
-            "serverinfo" => format!("🖥️ **Thông tin server**\nServer ID: `{}`", context.guild_id.unwrap_or(0)),
-            "userinfo" | "avatar" | "roleinfo" | "channelinfo" | "perms" | "emojiinfo" => {
-                format!("ℹ️ **{}**\nTham số: `{}`", dispatch.command, context.payload.trim())
+            "serverinfo" | "userinfo" | "avatar" | "roleinfo" | "channelinfo" | "perms" | "emojiinfo" => {
+                "ℹ️ Lệnh này lấy dữ liệu trực tiếp từ Discord nên chỉ chạy trong server (dùng `!{lệnh}` hoặc slash).".to_string()
             }
-            "clean" => "🧹 Lệnh dọn tin nhắn đã được đăng ký; cần quyền Quản lý tin nhắn để thực thi.".to_string(),
             "announce" => {
                 let text = context.payload.trim();
                 if text.is_empty() { "Nhập nội dung thông báo.".to_string() } else { format!("📢 **Thông báo**\n{text}") }
@@ -2760,8 +3074,6 @@ impl BotRuntime {
                 let seconds = parse_duration_seconds(context.payload.trim()).clamp(1, 86_400);
                 format!("⏳ Đếm ngược: <t:{}:R>", chrono::Utc::now().timestamp().saturating_add(seconds))
             }
-            "setuplogs" => "📝 Đã ghi nhận yêu cầu thiết lập kênh log. Cấu hình chi tiết được quản lý bằng `/config`.".to_string(),
-            "case" => "📁 Hệ thống case moderation đã sẵn sàng. Dùng `!cases` để xem danh sách.".to_string(),
             _ => {
                 return Ok(command_outcome(
                     false,
@@ -3106,7 +3418,11 @@ impl BotRuntime {
                 let plan = match plan {
                     Ok(plan) => plan,
                     Err(error) => {
-                        return Ok(command_outcome(false, dispatch, format!("❌ {error}")));
+                        return Ok(command_outcome(
+                            false,
+                            dispatch,
+                            format!("❌ {}", public_error(&error)),
+                        ));
                     }
                 };
                 if dry_run {
@@ -3331,7 +3647,7 @@ impl BotRuntime {
                     Err(error) => Ok(command_outcome(
                         false,
                         dispatch,
-                        format!("Không đặt được lịch: {error}"),
+                        format!("Không đặt được lịch: {}", public_error(&error)),
                     )),
                 }
             }
@@ -3577,7 +3893,12 @@ impl BotRuntime {
     async fn run_scheduled_actions(&self, schedule: &ScheduledRun) -> (bool, String) {
         let services = match self.command_services() {
             Ok(services) => services,
-            Err(error) => return (false, format!("Không thể mở dịch vụ: {error}")),
+            Err(error) => {
+                return (
+                    false,
+                    format!("Không thể mở dịch vụ: {}", public_error(&error)),
+                )
+            }
         };
         let mut results = Vec::new();
         for (index, action) in schedule.steps.iter().enumerate() {
@@ -3768,15 +4089,8 @@ impl BotRuntime {
                     format!("📋 **Moderation Cases gần đây**:\n{lines}"),
                 ));
             }
-            "nuke" => {
-                return Ok(command_outcome(
-                    false,
-                    &dispatch,
-                    "Lệnh nuke yêu cầu xác nhận bằng nút và quyền Administrator. Chưa thực thi trong handler text.".to_string(),
-                ));
-            }
-            "kick" | "ban" | "unban" | "mute" | "unmute" | "purge" | "lock" | "unlock"
-            | "slowmode" => {
+            "kick" | "ban" | "unban" | "mute" | "unmute" | "purge" | "clean" | "nuke" | "lock"
+            | "unlock" | "slowmode" => {
                 return Ok(command_outcome(
                     false,
                     &dispatch,
@@ -3897,7 +4211,7 @@ impl BotRuntime {
                     ));
                 };
                 if let Err(err) = services.community.marry(uid, tid).await {
-                    return Ok(command_outcome(false, dispatch, format!("💔 Không thể kết hôn: {err}")));
+                    return Ok(command_outcome(false, dispatch, format!("💔 Không thể kết hôn: {}", public_error(&err))));
                 }
                 format!("💍 Chúc mừng <@{uid}> và <@{tid}> đã chính thức kết hôn!")
             }
@@ -4660,6 +4974,7 @@ impl BotRuntime {
         }
 
         let context = commands::CommandContext {
+            channel_id: None,
             user_id: request.context.user_id,
             guild_id: request.context.guild_id,
             mentioned_user_ids: Vec::new(),
@@ -5046,6 +5361,7 @@ async fn handle_mood_selection(
         .execute_command_with_context(
             "mood",
             commands::CommandContext {
+                channel_id: None,
                 user_id: Some(component.user.id.get()),
                 guild_id,
                 payload: mood,
@@ -5262,11 +5578,58 @@ impl EventHandler for DiscordEventHandler {
             return;
         }
 
+        if live::is_live_utility(&command_name)
+            || matches!(command_name.as_str(), "ticketsetup" | "ticketclose")
+        {
+            if let Err(error) = command.defer(&context.http).await {
+                tracing::error!(?error, "failed to defer live utility interaction");
+                return;
+            }
+            let author = serenity::all::UserId::new(user_id);
+            let reply = if live::is_live_utility(&command_name) {
+                live::run_live_utility(
+                    &context.http,
+                    command.guild_id,
+                    command.channel_id,
+                    author,
+                    &[],
+                    &command_name,
+                    &payload,
+                )
+                .await
+            } else {
+                run_ticket_command(
+                    &context,
+                    self.runtime.pool(),
+                    command.guild_id,
+                    command.channel_id,
+                    author,
+                    is_admin || self.runtime.config.is_owner(user_id),
+                    &command_name,
+                    &payload,
+                )
+                .await
+            };
+            let mut edit =
+                EditInteractionResponse::new().allowed_mentions(CreateAllowedMentions::new());
+            if let Some(content) = reply.content {
+                edit = edit.content(content);
+            }
+            if let Some(embed) = reply.embed {
+                edit = edit.embed(embed);
+            }
+            if let Err(error) = command.edit_response(&context.http, edit).await {
+                tracing::warn!(?error, "failed to edit live utility response");
+            }
+            return;
+        }
+
         let mut outcome = match self
             .runtime
             .execute_command_with_context(
                 &command_name,
                 commands::CommandContext {
+                    channel_id: Some(command.channel_id.get()),
                     user_id: Some(user_id),
                     guild_id,
                     is_admin,
@@ -5461,7 +5824,7 @@ impl EventHandler for DiscordEventHandler {
             match normalize_business_prefix_payload(&dispatch.command, input) {
                 Ok(payload) => payload,
                 Err(error) => {
-                    let response = format!("Invalid command input: {error}");
+                    let response = format!("Invalid command input: {}", public_error(&error));
                     if let Err(send_error) = message.channel_id.say(&context.http, response).await {
                         tracing::error!(?send_error, "failed to send prefix command help");
                     }
@@ -5565,7 +5928,11 @@ impl EventHandler for DiscordEventHandler {
         } else {
             None
         };
-        let is_admin = if matches!(dispatch.category.as_str(), "admin" | "ops") {
+        let is_admin = if matches!(dispatch.category.as_str(), "admin" | "ops")
+            || matches!(
+                dispatch.command.as_str(),
+                "giveaway" | "suggest" | "ticketclose"
+            ) {
             resolve_prefix_admin(&context, &message).await
         } else {
             false
@@ -5579,6 +5946,8 @@ impl EventHandler for DiscordEventHandler {
                     | "mute"
                     | "unmute"
                     | "purge"
+                    | "clean"
+                    | "nuke"
                     | "lock"
                     | "unlock"
                     | "slowmode"
@@ -5593,9 +5962,73 @@ impl EventHandler for DiscordEventHandler {
                     .await;
                 return;
             }
+            if dispatch.command == "nuke" {
+                let Some(guild_id) = message.guild_id else {
+                    let _ = message
+                        .reply(&context.http, "Lệnh này chỉ dùng được trong server.")
+                        .await;
+                    return;
+                };
+                let reply = live::run_nuke(
+                    &context.http,
+                    guild_id,
+                    message.channel_id,
+                    message.author.id,
+                    &payload,
+                )
+                .await;
+                if !reply.is_empty() {
+                    let _ = message.channel_id.say(&context.http, reply).await;
+                }
+                return;
+            }
             let mod_reply =
                 execute_live_moderation(&context, &message, &dispatch.command, &payload).await;
             let _ = message.channel_id.say(&context.http, mod_reply).await;
+            return;
+        }
+        if live::is_live_utility(&dispatch.command)
+            || matches!(dispatch.command.as_str(), "ticketsetup" | "ticketclose")
+        {
+            let mentioned: Vec<UserId> = message.mentions.iter().map(|user| user.id).collect();
+            let reply = if live::is_live_utility(&dispatch.command) {
+                live::run_live_utility(
+                    &context.http,
+                    message.guild_id,
+                    message.channel_id,
+                    message.author.id,
+                    &mentioned,
+                    &dispatch.command,
+                    &payload,
+                )
+                .await
+            } else {
+                run_ticket_command(
+                    &context,
+                    self.runtime.pool(),
+                    message.guild_id,
+                    message.channel_id,
+                    message.author.id,
+                    is_admin || self.runtime.config.is_owner(message.author.id.get()),
+                    &dispatch.command,
+                    &payload,
+                )
+                .await
+            };
+            if reply.content.is_some() || reply.embed.is_some() {
+                let mut builder =
+                    CreateMessage::new().allowed_mentions(CreateAllowedMentions::new());
+                if let Some(content) = reply.content {
+                    builder = builder.content(content);
+                }
+                if let Some(embed) = reply.embed {
+                    builder = builder.embed(embed);
+                }
+                let _ = message
+                    .channel_id
+                    .send_message(&context.http, builder)
+                    .await;
+            }
             return;
         }
         let response = match self
@@ -5603,6 +6036,7 @@ impl EventHandler for DiscordEventHandler {
             .execute_command_with_context(
                 &dispatch.command,
                 commands::CommandContext {
+                    channel_id: Some(message.channel_id.get()),
                     user_id: Some(message.author.id.get()),
                     guild_id,
                     mentioned_user_ids: message
@@ -5706,6 +6140,39 @@ async fn resolve_prefix_admin(context: &Context, message: &Message) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn run_ticket_command(
+    context: &Context,
+    pool: Option<SqlitePool>,
+    guild_id: Option<GuildId>,
+    channel_id: serenity::all::ChannelId,
+    author: UserId,
+    is_admin: bool,
+    command: &str,
+    payload: &str,
+) -> live::LiveReply {
+    let text = |content: String| live::LiveReply {
+        content: if content.is_empty() {
+            None
+        } else {
+            Some(content)
+        },
+        embed: None,
+    };
+    let (Some(guild_id), Some(pool)) = (guild_id, pool) else {
+        return text("Ticket chỉ dùng được trong server và cần database.".to_string());
+    };
+    let result = if command == "ticketsetup" {
+        live::open_ticket(&context.http, &pool, guild_id, author, payload).await
+    } else {
+        live::close_ticket(&context.http, &pool, guild_id, channel_id, author, is_admin).await
+    };
+    match result {
+        Ok(content) => text(content),
+        Err(error) => text(format!("❌ {}", public_error(&error))),
+    }
+}
+
 async fn execute_live_moderation(
     context: &Context,
     message: &Message,
@@ -5734,7 +6201,7 @@ async fn execute_live_moderation(
                 .await
             {
                 Ok(_) => format!("👢 Đã kick <@{uid}>."),
-                Err(e) => format!("❌ Không thể kick: {e}"),
+                Err(e) => format!("❌ Không thể kick: {}", public_error(&e)),
             }
         }
         "ban" => {
@@ -5747,7 +6214,7 @@ async fn execute_live_moderation(
                 .await
             {
                 Ok(_) => format!("🔨 Đã ban <@{uid}>."),
-                Err(e) => format!("❌ Không thể ban: {e}"),
+                Err(e) => format!("❌ Không thể ban: {}", public_error(&e)),
             }
         }
         "unban" => {
@@ -5756,7 +6223,7 @@ async fn execute_live_moderation(
             };
             match guild_id.unban(&context.http, UserId::new(uid)).await {
                 Ok(_) => format!("🔓 Đã unban `{uid}`."),
-                Err(e) => format!("❌ Không thể unban: {e}"),
+                Err(e) => format!("❌ Không thể unban: {}", public_error(&e)),
             }
         }
         "mute" => {
@@ -5781,7 +6248,7 @@ async fn execute_live_moderation(
                 .await
             {
                 Ok(_) => format!("🔇 Đã mute <@{uid}> trong **{mins}** phút."),
-                Err(e) => format!("❌ Không thể mute: {e}"),
+                Err(e) => format!("❌ Không thể mute: {}", public_error(&e)),
             }
         }
         "unmute" => {
@@ -5794,10 +6261,10 @@ async fn execute_live_moderation(
                 .await
             {
                 Ok(_) => format!("🔊 Đã gỡ mute cho <@{uid}>."),
-                Err(e) => format!("❌ Không thể gỡ mute: {e}"),
+                Err(e) => format!("❌ Không thể gỡ mute: {}", public_error(&e)),
             }
         }
-        "purge" => {
+        "purge" | "clean" => {
             let count: u8 = first.parse::<u8>().unwrap_or(10).clamp(1, 100);
             let msgs = match message
                 .channel_id
@@ -5810,7 +6277,7 @@ async fn execute_live_moderation(
                 .await
             {
                 Ok(m) => m,
-                Err(e) => return format!("❌ Không thể lấy tin nhắn: {e}"),
+                Err(e) => return format!("❌ Không thể lấy tin nhắn: {}", public_error(&e)),
             };
             let ids: Vec<_> = msgs.into_iter().map(|m| m.id).collect();
             let deleted = ids.len();
@@ -5819,7 +6286,7 @@ async fn execute_live_moderation(
             }
             match message.channel_id.delete_messages(&context.http, ids).await {
                 Ok(_) => format!("🧹 Đã xoá **{deleted}** tin nhắn."),
-                Err(e) => format!("❌ Không thể xoá tin nhắn: {e}"),
+                Err(e) => format!("❌ Không thể xoá tin nhắn: {}", public_error(&e)),
             }
         }
         "lock" | "unlock" => {
@@ -5849,7 +6316,7 @@ async fn execute_live_moderation(
                         "🔓 Đã mở khoá kênh chat.".to_string()
                     }
                 }
-                Err(e) => format!("❌ Không thể thay đổi quyền kênh: {e}"),
+                Err(e) => format!("❌ Không thể thay đổi quyền kênh: {}", public_error(&e)),
             }
         }
         "slowmode" => {
@@ -5857,7 +6324,7 @@ async fn execute_live_moderation(
             let builder = serenity::all::EditChannel::new().rate_limit_per_user(secs);
             match message.channel_id.edit(&context.http, builder).await {
                 Ok(_) => format!("🐢 Đã đặt slowmode **{secs}s** cho kênh này."),
-                Err(e) => format!("❌ Không thể đặt slowmode: {e}"),
+                Err(e) => format!("❌ Không thể đặt slowmode: {}", public_error(&e)),
             }
         }
         _ => "❌ Lệnh moderation không hợp lệ.".to_string(),
@@ -5882,6 +6349,44 @@ fn parse_duration_seconds(input: &str) -> i64 {
         .unwrap_or(&raw)
         .parse::<i64>()
         .unwrap_or(0)
+}
+
+/// Chuỗi lỗi an toàn để hiện cho người dùng. Lỗi nghiệp vụ ngắn (ví dụ "Không đủ tiền") được giữ nguyên;
+/// lỗi nội bộ (SQL, đường dẫn, HTTP, panic…) bị thay bằng thông báo chung và chỉ ghi vào log.
+fn public_error(error: &(impl std::fmt::Display + ?Sized)) -> String {
+    const INTERNAL_MARKERS: [&str; 22] = [
+        "sqlx",
+        "sqlite",
+        "database",
+        "no such table",
+        "no such column",
+        "constraint",
+        "pool",
+        "panicked",
+        "reqwest",
+        "hyper",
+        "tokio",
+        "os error",
+        "unique",
+        "syntax error",
+        "/home/",
+        "/usr/",
+        "\\users\\",
+        "c:\\",
+        ".rs:",
+        "stack backtrace",
+        "rustls",
+        "connection refused",
+    ];
+    let raw = error.to_string();
+    let lower = raw.to_lowercase();
+    if raw.chars().count() > 240 || INTERNAL_MARKERS.iter().any(|marker| lower.contains(marker)) {
+        tracing::warn!(error = %raw, "internal error hidden from user");
+        return "Đã xảy ra lỗi nội bộ, vui lòng thử lại sau. Mã lỗi: `CMD-5000`.".to_string();
+    }
+    raw.replace("@everyone", "@\u{200b}everyone")
+        .replace("@here", "@\u{200b}here")
+        .replace("<@&", "<@\u{200b}&")
 }
 
 fn to_database_id(id: u64, kind: &str) -> Result<i64> {
@@ -6857,6 +7362,33 @@ fn parse_invite_code(input: &str) -> Option<String> {
     Some(candidate.to_string())
 }
 
+/// Kiểm tra tiền cược của minigame (đua ngựa, bóng đá).
+fn validate_minigame_bet(input: &str, balance: i64) -> std::result::Result<i64, String> {
+    let Some(bet) = parse_economy_amount(input, balance) else {
+        return Err("❌ Số tiền cược không hợp lệ.".to_string());
+    };
+    if bet <= 0 {
+        return Err("❌ Tiền cược phải lớn hơn 0.".to_string());
+    }
+    if bet > balance {
+        return Err("❌ Bạn không đủ tiền trong ví.".to_string());
+    }
+    if bet > minigames::MAX_MINIGAME_BET {
+        return Err(format!(
+            "❌ Cược tối đa mỗi ván là {} VNĐ.",
+            format_currency(minigames::MAX_MINIGAME_BET)
+        ));
+    }
+    Ok(bet)
+}
+
+fn secure_random_u64() -> Result<u64> {
+    let mut bytes = [0u8; 8];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|_| anyhow!("Không thể tạo số ngẫu nhiên an toàn."))?;
+    Ok(u64::from_le_bytes(bytes))
+}
+
 fn parse_economy_amount(input: &str, reference_balance: i64) -> Option<i64> {
     let normalized = input
         .trim()
@@ -7073,6 +7605,7 @@ mod tests {
     };
     use kai_config::AppConfig;
     use kai_database::{open_sqlite_db, repositories::UserRepository};
+    use kai_economy::minigames;
     use serenity::async_trait;
     use std::{
         collections::HashMap,
@@ -7088,8 +7621,9 @@ mod tests {
         image_generation_directive, normalize_business_prefix_payload, parse_business_amount,
         parse_discord_user_id, parse_economy_amount, parse_economy_transfer, parse_hex_color,
         parse_invite_code, parse_memory_maintenance, parse_prefixed_command, parse_random_range,
-        split_discord_message, AiAction, BotRuntime, PlanAction, PlanStatus, PlanStepStatus,
-        ProviderKind, MAX_AI_PROMPT_BYTES, MAX_AI_PROMPT_CHARS, MAX_COMMAND_PAYLOAD_BYTES,
+        public_error, split_discord_message, validate_minigame_bet, AiAction, BotRuntime,
+        PlanAction, PlanStatus, PlanStepStatus, ProviderKind, MAX_AI_PROMPT_BYTES,
+        MAX_AI_PROMPT_CHARS, MAX_COMMAND_PAYLOAD_BYTES,
     };
 
     struct CapturingProvider {
@@ -7486,6 +8020,7 @@ mod tests {
             .execute_command_with_context(
                 "clearai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(3),
                     guild_id: Some(4),
                     ..Default::default()
@@ -7544,6 +8079,7 @@ mod tests {
             .execute_command_with_context(
                 "xacnhan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(8),
                     payload: proposal.token.clone(),
                     ..Default::default()
@@ -7558,6 +8094,7 @@ mod tests {
             .execute_command_with_context(
                 "xacnhan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: proposal.token.clone(),
                     ..Default::default()
@@ -7573,6 +8110,7 @@ mod tests {
             .execute_command_with_context(
                 "confirm",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: proposal.token,
                     ..Default::default()
@@ -7604,6 +8142,7 @@ mod tests {
             .execute_command_with_context(
                 "aimemory",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(3),
                     guild_id: Some(4),
                     ..Default::default()
@@ -7647,6 +8186,7 @@ mod tests {
             .execute_command_with_context(
                 "xacnhan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: proposal.token.clone(),
                     ..Default::default()
@@ -7671,6 +8211,7 @@ mod tests {
             .execute_command_with_context(
                 "xacnhan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: proposal.token,
                     ..Default::default()
@@ -7700,6 +8241,7 @@ mod tests {
                 .execute_command_with_context(
                     "xacnhan",
                     commands::CommandContext {
+                        channel_id: None,
                         user_id: Some(7),
                         payload: proposal.token,
                         ..Default::default()
@@ -7730,6 +8272,7 @@ mod tests {
             .execute_command_with_context(
                 "yeucau",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     ..Default::default()
                 },
@@ -7743,6 +8286,7 @@ mod tests {
             .execute_command_with_context(
                 "huyxacnhan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: first.token.clone(),
                     ..Default::default()
@@ -7756,6 +8300,7 @@ mod tests {
             .execute_command_with_context(
                 "duyety",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     ..Default::default()
                 },
@@ -7783,6 +8328,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     guild_id: Some(3),
                     mentioned_user_ids: vec![8],
@@ -7811,6 +8357,7 @@ mod tests {
             .execute_command_with_context(
                 "chaykehoach",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: format!("{} thu", plan.token),
                     ..Default::default()
@@ -7826,6 +8373,7 @@ mod tests {
             .execute_command_with_context(
                 "chaykehoach",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: plan.token.clone(),
                     ..Default::default()
@@ -7842,6 +8390,7 @@ mod tests {
             .execute_command_with_context(
                 "chaykehoach",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: plan.token,
                     ..Default::default()
@@ -7875,6 +8424,7 @@ mod tests {
             .execute_command_with_context(
                 "chaykehoach",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     payload: plan.token.clone(),
                     ..Default::default()
@@ -7915,6 +8465,7 @@ mod tests {
             .execute_command_with_context(
                 "mood",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     guild_id: Some(3),
                     payload: "nghiêm túc".to_string(),
@@ -7940,6 +8491,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(7),
                     guild_id: Some(3),
                     payload: "Give me a brief status.".to_string(),
@@ -7984,6 +8536,7 @@ mod tests {
             .execute_command_with_context(
                 "stats",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(17),
                     guild_id: Some(18),
                     ..Default::default()
@@ -8057,6 +8610,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(3),
                     guild_id: Some(4),
                     payload: "follow-up question".to_string(),
@@ -8118,6 +8672,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(33),
                     guild_id: Some(44),
                     payload: "follow-up".to_string(),
@@ -8164,6 +8719,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(701),
                     payload: "safe prompt".to_string(),
                     ..Default::default()
@@ -8177,6 +8733,7 @@ mod tests {
             .execute_command_with_context(
                 "ai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(701),
                     payload: "another safe prompt".to_string(),
                     ..Default::default()
@@ -8232,6 +8789,7 @@ mod tests {
             .execute_command_with_context(
                 "economy",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     payload: "balance".to_string(),
                     ..Default::default()
@@ -8255,6 +8813,7 @@ mod tests {
             .execute_command_with_context(
                 "deposit",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     payload: "50%".to_string(),
                     ..Default::default()
@@ -8269,6 +8828,7 @@ mod tests {
             .execute_command_with_context(
                 "with",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     payload: "half".to_string(),
                     ..Default::default()
@@ -8282,6 +8842,7 @@ mod tests {
             .execute_command_with_context(
                 "chuyentien",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     mentioned_user_ids: vec![456],
                     payload: "250".to_string(),
@@ -8306,6 +8867,7 @@ mod tests {
             .execute_command_with_context(
                 "balance",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     mentioned_user_ids: vec![456],
                     payload: "<@456>".to_string(),
@@ -8331,6 +8893,7 @@ mod tests {
             .execute_command_with_context(
                 "dep",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     payload: "101".to_string(),
                     ..Default::default()
@@ -8343,6 +8906,7 @@ mod tests {
             .execute_command_with_context(
                 "pay",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     mentioned_user_ids: vec![456],
                     payload: "1000".to_string(),
@@ -8375,6 +8939,7 @@ mod tests {
             .execute_command_with_context(
                 "daily",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     ..Default::default()
                 },
@@ -8389,6 +8954,7 @@ mod tests {
             .execute_command_with_context(
                 "diemdanh",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     ..Default::default()
                 },
@@ -8403,6 +8969,7 @@ mod tests {
             .execute_command_with_context(
                 "work",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     ..Default::default()
                 },
@@ -8417,6 +8984,7 @@ mod tests {
             .execute_command_with_context(
                 "taixiu",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     payload: "100k tai".to_string(),
                     ..Default::default()
@@ -8432,6 +9000,7 @@ mod tests {
             .execute_command_with_context(
                 "chanle",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     payload: "50k chan".to_string(),
                     ..Default::default()
@@ -8447,6 +9016,7 @@ mod tests {
             .execute_command_with_context(
                 "coinflip",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     payload: "50k ngua".to_string(),
                     ..Default::default()
@@ -8462,6 +9032,7 @@ mod tests {
             .execute_command_with_context(
                 "dice",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     payload: "50k".to_string(),
                     ..Default::default()
@@ -8477,6 +9048,7 @@ mod tests {
             .execute_command_with_context(
                 "slots",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(777),
                     payload: "50k".to_string(),
                     ..Default::default()
@@ -8503,6 +9075,7 @@ mod tests {
             .execute_command_with_context(
                 "top",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8517,6 +9090,7 @@ mod tests {
             .execute_command_with_context(
                 "truonghoc",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8530,6 +9104,7 @@ mod tests {
             .execute_command_with_context(
                 "nhaphoc",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     payload: "bachelor".to_string(),
                     ..Default::default()
@@ -8545,6 +9120,7 @@ mod tests {
             .execute_command_with_context(
                 "hoso",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8559,6 +9135,7 @@ mod tests {
             .execute_command_with_context(
                 "giatham",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8572,6 +9149,7 @@ mod tests {
             .execute_command_with_context(
                 "muadi",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     payload: "pho_bo 2".to_string(),
                     ..Default::default()
@@ -8586,6 +9164,7 @@ mod tests {
             .execute_command_with_context(
                 "tudon",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8599,6 +9178,7 @@ mod tests {
             .execute_command_with_context(
                 "an",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     payload: "pho_bo".to_string(),
                     ..Default::default()
@@ -8614,6 +9194,7 @@ mod tests {
             .execute_command_with_context(
                 "laisuat",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8627,6 +9208,7 @@ mod tests {
             .execute_command_with_context(
                 "moso",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     payload: "6m 5000000".to_string(),
                     ..Default::default()
@@ -8641,6 +9223,7 @@ mod tests {
             .execute_command_with_context(
                 "socuatoi",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     ..Default::default()
                 },
@@ -8654,6 +9237,7 @@ mod tests {
             .execute_command_with_context(
                 "rutso",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(888),
                     payload: "1".to_string(),
                     ..Default::default()
@@ -8672,6 +9256,7 @@ mod tests {
             .execute_command_with_context(
                 "calc",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "sqrt(81) + 2^3".to_string(),
                     ..Default::default()
@@ -8686,6 +9271,7 @@ mod tests {
             .execute_command_with_context(
                 "math",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "__import__('os')".to_string(),
                     ..Default::default()
@@ -8699,6 +9285,7 @@ mod tests {
             .execute_command_with_context(
                 "timecode",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "1970-01-01T00:00:00Z".to_string(),
                     ..Default::default()
@@ -8713,6 +9300,7 @@ mod tests {
             .execute_command_with_context(
                 "hex",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "#5865F2".to_string(),
                     ..Default::default()
@@ -8727,6 +9315,7 @@ mod tests {
             .execute_command_with_context(
                 "id",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     ..Default::default()
                 },
@@ -8740,6 +9329,7 @@ mod tests {
             .execute_command_with_context(
                 "inviteinfo",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "https://discord.gg/ABC-123".to_string(),
                     ..Default::default()
@@ -8754,6 +9344,7 @@ mod tests {
             .execute_command_with_context(
                 "random",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "-10 -5".to_string(),
                     ..Default::default()
@@ -8788,6 +9379,7 @@ mod tests {
             .execute_command_with_context(
                 "profile",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(77),
                     guild_id: Some(99),
                     ..Default::default()
@@ -8822,6 +9414,7 @@ mod tests {
             .execute_command_with_context(
                 "hopdong",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A|marketing".to_string(),
@@ -8837,6 +9430,7 @@ mod tests {
             .execute_command_with_context(
                 "niemyet",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A".to_string(),
@@ -8852,6 +9446,7 @@ mod tests {
             .execute_command_with_context(
                 "cpuudai",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A|2".to_string(),
@@ -8867,6 +9462,7 @@ mod tests {
             .execute_command_with_context(
                 "vaycty",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A|1b".to_string(),
@@ -8881,6 +9477,7 @@ mod tests {
             .execute_command_with_context(
                 "lamvieccty",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A".to_string(),
@@ -8897,6 +9494,7 @@ mod tests {
             .execute_command_with_context(
                 "datgiacp",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A|13b".to_string(),
@@ -8910,6 +9508,7 @@ mod tests {
             .execute_command_with_context(
                 "huygia",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     ..Default::default()
@@ -8924,6 +9523,7 @@ mod tests {
             .execute_command_with_context(
                 "dshopdong",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "A".to_string(),
                     ..Default::default()
@@ -8979,6 +9579,7 @@ mod tests {
             .execute_command_with_context(
                 "trannocty",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     guild_id: Some(7),
                     payload: "A|1000".to_string(),
@@ -9023,6 +9624,7 @@ mod tests {
             .execute_command_with_context(
                 "ctytao",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9037,6 +9639,7 @@ mod tests {
             .execute_command_with_context(
                 "nganhnghe",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     ..Default::default()
                 },
@@ -9050,6 +9653,7 @@ mod tests {
             .execute_command_with_context(
                 "chonnganh",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star|congnghe".to_string(),
                     ..Default::default()
@@ -9063,6 +9667,7 @@ mod tests {
             .execute_command_with_context(
                 "tuyennv",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star|<@!99>|cto".to_string(),
                     ..Default::default()
@@ -9075,6 +9680,7 @@ mod tests {
             .execute_command_with_context(
                 "nhanviencty",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9096,6 +9702,7 @@ mod tests {
             .execute_command_with_context(
                 "chuonhhdt",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9110,6 +9717,7 @@ mod tests {
             .execute_command_with_context(
                 "bautich",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star|<@99>".to_string(),
                     ..Default::default()
@@ -9124,6 +9732,7 @@ mod tests {
             .execute_command_with_context(
                 "ctytongquan",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9138,6 +9747,7 @@ mod tests {
             .execute_command_with_context(
                 "bannpc",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star|all".to_string(),
                     ..Default::default()
@@ -9152,6 +9762,7 @@ mod tests {
             .execute_command_with_context(
                 "baotri",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star|99".to_string(),
                     ..Default::default()
@@ -9180,6 +9791,7 @@ mod tests {
             .execute_command_with_context(
                 "createcompany",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9193,6 +9805,7 @@ mod tests {
             .execute_command_with_context(
                 "ctyinfo",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(42),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9213,6 +9826,7 @@ mod tests {
             .execute_command_with_context(
                 "invest",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(99),
                     payload: format!("North Star|{investment_amount}"),
                     ..Default::default()
@@ -9235,6 +9849,7 @@ mod tests {
             .execute_command_with_context(
                 "dividend",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(99),
                     payload: "North Star".to_string(),
                     ..Default::default()
@@ -9252,6 +9867,7 @@ mod tests {
             .execute_command_with_context(
                 "sellcompany",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(99),
                     payload: "North Star|<@!42>|10m".to_string(),
                     ..Default::default()
@@ -9469,6 +10085,7 @@ mod tests {
             .execute_command_with_context(
                 "addbot",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(123),
                     ..Default::default()
                 },
@@ -9505,6 +10122,7 @@ mod tests {
             .execute_command_with_context(
                 "diagnostics",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(8),
                     ..Default::default()
                 },
@@ -9517,6 +10135,7 @@ mod tests {
             .execute_command_with_context(
                 "admin",
                 commands::CommandContext {
+                    channel_id: None,
                     user_id: Some(5),
                     guild_id: Some(42),
                     payload: "prefix ?".to_string(),
@@ -9590,6 +10209,7 @@ mod tests {
         let runtime = test_runtime().await;
         let ctx = |user_id: u64, guild_id: Option<u64>, is_admin: bool, payload: &str| {
             commands::CommandContext {
+                channel_id: None,
                 user_id: Some(user_id),
                 guild_id,
                 is_admin,
@@ -9693,6 +10313,7 @@ mod tests {
 
         let runtime = test_runtime().await;
         let ctx = |user_id: u64, payload: &str| commands::CommandContext {
+            channel_id: None,
             user_id: Some(user_id),
             guild_id: Some(100),
             payload: payload.to_string(),
@@ -9797,5 +10418,261 @@ mod tests {
         sink.followup("final".to_string()).await.unwrap();
         assert_eq!(sink.edits.lock().unwrap().as_slice(), ["frame"]);
         assert_eq!(sink.followups.lock().unwrap().as_slice(), ["final"]);
+    }
+
+    #[test]
+    fn public_error_keeps_domain_messages_and_hides_internals() {
+        assert_eq!(public_error(&"Không đủ tiền."), "Không đủ tiền.");
+        for leaky in [
+            "error returned from database: (code: 1) no such table: users",
+            "error communicating with sqlite at /home/kai/data/kai.sqlite3",
+            "thread panicked at src/lib.rs:12:3",
+            "reqwest::Error { kind: Request, url: \"https://api.example\" }",
+            "C:\\Users\\kai\\secret.env not found",
+        ] {
+            let shown = public_error(&leaky);
+            assert!(shown.contains("CMD-5000"), "phải ẩn: {leaky}");
+            assert!(
+                !shown.contains("sqlite") && !shown.contains("/home/") && !shown.contains("Users")
+            );
+        }
+        assert!(public_error(&"x".repeat(300)).contains("CMD-5000"));
+        let neutral = public_error(&"@everyone hi <@&5>");
+        assert!(!neutral.contains("@everyone") && !neutral.contains("<@&"));
+    }
+
+    #[test]
+    fn minigame_bet_validation_covers_edges() {
+        assert_eq!(validate_minigame_bet("1000", 5_000), Ok(1_000));
+        assert_eq!(validate_minigame_bet("all", 5_000), Ok(5_000));
+        assert!(validate_minigame_bet("0", 5_000).is_err());
+        assert!(validate_minigame_bet("-5", 5_000).is_err());
+        assert!(validate_minigame_bet("abc", 5_000).is_err());
+        assert!(validate_minigame_bet("6000", 5_000).is_err());
+        let huge = minigames::MAX_MINIGAME_BET + 1;
+        assert!(validate_minigame_bet(&huge.to_string(), huge * 2).is_err());
+        assert!(validate_minigame_bet("all", 0).is_err());
+    }
+
+    async fn grant(runtime: &BotRuntime, user: i64, amount: i64, key: &str) {
+        runtime
+            .command_services()
+            .unwrap()
+            .economy
+            .adjust_balance(user, amount, "test", "grant", Some(key))
+            .await
+            .unwrap();
+    }
+
+    async fn wallet(runtime: &BotRuntime, user: i64) -> i64 {
+        runtime
+            .command_services()
+            .unwrap()
+            .users
+            .get_balance(user)
+            .await
+            .unwrap()
+            .unwrap()
+            .balance
+    }
+
+    fn cmd_ctx(user: u64, admin: bool, payload: &str) -> commands::CommandContext {
+        commands::CommandContext {
+            channel_id: Some(777),
+            user_id: Some(user),
+            guild_id: Some(100),
+            is_admin: admin,
+            payload: payload.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn duangua_and_bongda_change_wallet_only_by_valid_integer_payouts() {
+        let runtime = test_runtime().await;
+        grant(&runtime, 41, 10_000_000, "seed-41").await;
+        let win_net = minigames::horse_gross_payout(1_000, 0).unwrap() - 1_000;
+        let mut before = wallet(&runtime, 41).await;
+        let (mut wins, mut losses) = (0, 0);
+        for _ in 0..40 {
+            let out = runtime
+                .execute_command_with_context("duangua", cmd_ctx(41, false, "1000 1"))
+                .await
+                .unwrap();
+            assert!(out.ok, "{}", out.message);
+            let after = wallet(&runtime, 41).await;
+            match after - before {
+                d if d == win_net => wins += 1,
+                -1_000 => losses += 1,
+                other => panic!("delta không hợp lệ: {other}"),
+            }
+            before = after;
+        }
+        assert_eq!(wins + losses, 40);
+        // Sai cú pháp / thiếu tiền không được động vào ví.
+        let snapshot = wallet(&runtime, 41).await;
+        for bad in ["", "1000", "1000 9", "abc 1", "999999999999 1", "0 1"] {
+            let out = runtime
+                .execute_command_with_context("duangua", cmd_ctx(41, false, bad))
+                .await
+                .unwrap();
+            assert!(!out.message.is_empty());
+            assert_eq!(wallet(&runtime, 41).await, snapshot, "payload {bad:?}");
+        }
+        // Bóng đá: mọi biến động ví phải thuộc tập kết quả hợp lệ của trận hiện tại.
+        let slot = chrono::Utc::now().timestamp() as u64 / 600;
+        let mut allowed = std::collections::HashSet::from([-1_000_i64]);
+        for slot in [slot.saturating_sub(1), slot, slot + 1] {
+            let fx = minigames::fixture_for_slot(slot);
+            for side in [
+                minigames::Side::Home,
+                minigames::Side::Draw,
+                minigames::Side::Away,
+            ] {
+                allowed.insert(fx.gross_payout(1_000, side).unwrap() - 1_000);
+            }
+        }
+        for _ in 0..30 {
+            let before = wallet(&runtime, 41).await;
+            let out = runtime
+                .execute_command_with_context("bongda", cmd_ctx(41, false, "1000 nha"))
+                .await
+                .unwrap();
+            assert!(out.ok, "{}", out.message);
+            assert!(allowed.contains(&(wallet(&runtime, 41).await - before)));
+        }
+        let info = runtime
+            .execute_command_with_context("bongda", cmd_ctx(41, false, ""))
+            .await
+            .unwrap();
+        assert!(info.message.contains("Trận hiện tại"));
+    }
+
+    #[tokio::test]
+    async fn giveaway_remind_and_suggest_commands_persist_real_data() {
+        let runtime = test_runtime().await;
+        let services = runtime.command_services().unwrap().pool.clone();
+
+        let denied = runtime
+            .execute_command_with_context("giveaway", cmd_ctx(1, false, "5|Nitro|1"))
+            .await
+            .unwrap();
+        assert!(!denied.ok, "người thường không được tạo giveaway");
+        let created = runtime
+            .execute_command_with_context("giveaway", cmd_ctx(1, true, "5|Nitro @everyone|2"))
+            .await
+            .unwrap();
+        assert!(
+            created.message.contains("#1") && !created.message.contains("@everyone"),
+            "{}",
+            created.message
+        );
+        let (channel, host): (i64, i64) =
+            sqlx::query_as("SELECT channel_id, host_id FROM giveaways WHERE id=1")
+                .fetch_one(&services)
+                .await
+                .unwrap();
+        assert_eq!(
+            (channel, host),
+            (777, 1),
+            "phải lưu kênh để bot thông báo được"
+        );
+
+        for user in [5_u64, 6] {
+            let joined = runtime
+                .execute_command_with_context("gjoin", cmd_ctx(user, false, "1"))
+                .await
+                .unwrap();
+            assert!(joined.ok, "{}", joined.message);
+        }
+        let again = runtime
+            .execute_command_with_context("gjoin", cmd_ctx(5, false, "1"))
+            .await
+            .unwrap();
+        assert!(again.message.contains("đã tham gia"));
+        let missing = runtime
+            .execute_command_with_context("gjoin", cmd_ctx(5, false, "99"))
+            .await
+            .unwrap();
+        assert!(!missing.ok);
+        let entries: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM giveaway_entries WHERE giveaway_id=1")
+                .fetch_one(&services)
+                .await
+                .unwrap();
+        assert_eq!(entries, 2);
+
+        let reminder = runtime
+            .execute_command_with_context("remind", cmd_ctx(9, false, "30m họp @everyone"))
+            .await
+            .unwrap();
+        assert!(reminder.ok, "{}", reminder.message);
+        let (rc, msg): (i64, String) =
+            sqlx::query_as("SELECT channel_id, message FROM reminders WHERE user_id=9")
+                .fetch_one(&services)
+                .await
+                .unwrap();
+        assert_eq!(rc, 777);
+        assert!(!msg.contains("@everyone"));
+        for bad in ["1s x", "999999d x", "30m", ""] {
+            let out = runtime
+                .execute_command_with_context("remind", cmd_ctx(9, false, bad))
+                .await
+                .unwrap();
+            assert!(!out.ok, "phải từ chối {bad:?}");
+        }
+        for _ in 0..24 {
+            runtime
+                .execute_command_with_context("remind", cmd_ctx(9, false, "1h x"))
+                .await
+                .unwrap();
+        }
+        let over = runtime
+            .execute_command_with_context("remind", cmd_ctx(9, false, "1h x"))
+            .await
+            .unwrap();
+        assert!(!over.ok, "tối đa 25 nhắc nhở chờ");
+
+        let sent = runtime
+            .execute_command_with_context("suggest", cmd_ctx(3, false, "thêm kênh meme"))
+            .await
+            .unwrap();
+        assert!(sent.ok && sent.message.contains("#1"));
+        let listed_by_user = runtime
+            .execute_command_with_context("suggest", cmd_ctx(3, false, "list"))
+            .await
+            .unwrap();
+        assert!(!listed_by_user.ok);
+        let listed_by_admin = runtime
+            .execute_command_with_context("suggest", cmd_ctx(1, true, "list"))
+            .await
+            .unwrap();
+        assert!(listed_by_admin.message.contains("thêm kênh meme"));
+    }
+
+    #[tokio::test]
+    async fn restore_command_is_owner_only_and_live_commands_do_not_pretend_to_work() {
+        let runtime = test_runtime().await;
+        let denied = runtime
+            .execute_command_with_context("restore", cmd_ctx(5, true, ""))
+            .await
+            .unwrap();
+        assert!(!denied.ok);
+        for command in [
+            "serverinfo",
+            "userinfo",
+            "ticketsetup",
+            "ticketclose",
+            "nuke",
+        ] {
+            let out = runtime
+                .execute_command_with_context(command, cmd_ctx(5, true, ""))
+                .await
+                .unwrap();
+            assert!(
+                !out.message.contains("Server ID:"),
+                "{command} không được trả dữ liệu giả"
+            );
+        }
     }
 }

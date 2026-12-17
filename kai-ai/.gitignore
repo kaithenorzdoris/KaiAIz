@@ -1,4 +1,4 @@
 target/
 .env
 .env.local
-Cargo.lock
+data/

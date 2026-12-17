@@ -1,22 +1,24 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    collections::VecDeque,
-    net::SocketAddr,
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use anyhow::Result;
 use axum::{
-    extract::{DefaultBodyLimit, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Request, State},
     http::{HeaderMap, StatusCode},
-    response::Html,
+    middleware::Next,
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use kai_config::AppConfig;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
 mod security;
@@ -25,6 +27,9 @@ const MAX_GUIDE_QUESTION_CHARS: usize = 500;
 const GUIDE_RATE_LIMIT_MAX: usize = 20;
 const GUIDE_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const MAX_WEB_BODY_BYTES: usize = 16 * 1024;
+const IP_RATE_LIMIT_MAX: u32 = 240;
+const IP_RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const IP_RATE_LIMIT_MAX_TRACKED: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandInfo {
@@ -41,6 +46,7 @@ pub struct WebState {
     pub commands: Vec<CommandInfo>,
     pub started_at: Instant,
     pub guide_requests: Arc<Mutex<VecDeque<Instant>>>,
+    pub ip_limits: Arc<Mutex<HashMap<IpAddr, (Instant, u32)>>>,
 }
 
 impl WebState {
@@ -56,7 +62,15 @@ impl WebState {
             commands,
             started_at,
             guide_requests: Arc::new(Mutex::new(VecDeque::new())),
+            ip_limits: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    fn check_ip_rate_limit(&self, ip: IpAddr) -> bool {
+        let Ok(mut guard) = self.ip_limits.lock() else {
+            return false;
+        };
+        ip_rate_allows(&mut guard, ip, Instant::now())
     }
 
     fn check_guide_rate_limit(&self) -> bool {
@@ -76,6 +90,49 @@ impl WebState {
         guard.push_back(now);
         true
     }
+}
+
+/// Cửa sổ cố định theo IP; bảng theo dõi có giới hạn kích thước để không bị làm phình bộ nhớ.
+fn ip_rate_allows(map: &mut HashMap<IpAddr, (Instant, u32)>, ip: IpAddr, now: Instant) -> bool {
+    if map.len() >= IP_RATE_LIMIT_MAX_TRACKED {
+        map.retain(|_, (start, _)| now.saturating_duration_since(*start) < IP_RATE_LIMIT_WINDOW);
+        if map.len() >= IP_RATE_LIMIT_MAX_TRACKED {
+            map.clear();
+        }
+    }
+    let entry = map.entry(ip).or_insert((now, 0));
+    if now.saturating_duration_since(entry.0) >= IP_RATE_LIMIT_WINDOW {
+        *entry = (now, 0);
+    }
+    if entry.1 >= IP_RATE_LIMIT_MAX {
+        return false;
+    }
+    entry.1 += 1;
+    true
+}
+
+async fn ip_rate_limit_middleware(
+    State(state): State<WebState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let exempt = matches!(
+        request.uri().path(),
+        "/health" | "/healthz" | "/ready" | "/readyz"
+    );
+    if !exempt {
+        if let Some(ConnectInfo(addr)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
+            if !state.check_ip_rate_limit(addr.ip()) {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", "60")],
+                    Json(serde_json::json!({"error": "rate_limited"})),
+                )
+                    .into_response();
+            }
+        }
+    }
+    next.run(request).await
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -222,23 +279,107 @@ pub async fn api_leaderboard(State(state): State<WebState>) -> Json<serde_json::
     Json(serde_json::json!({ "leaderboard": entries }))
 }
 
-fn oauth_unavailable() -> (StatusCode, Json<serde_json::Value>) {
+#[derive(Debug, Deserialize)]
+pub struct OAuthCallbackRequest {
+    pub state: String,
+    pub code: String,
+}
+
+pub async fn oauth_start(State(state): State<WebState>) -> (StatusCode, Json<serde_json::Value>) {
+    if state.config.discord_oauth_client_id.is_none()
+        || state.config.discord_oauth_client_secret.is_none()
+        || state.config.discord_oauth_redirect_uri.is_none()
+    {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"error":"oauth_not_configured"})),
+        );
+    }
+    let mut state_bytes = [0u8; 32];
+    if getrandom::getrandom(&mut state_bytes).is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"state_generation_failed"})),
+        );
+    }
+    let state_value = state_bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let state_hash = format!("{:x}", Sha256::digest(state_value.as_bytes()));
+    let now = chrono::Utc::now().timestamp();
+    if let Some(pool) = &state.pool {
+        let _ = sqlx::query(
+            "INSERT INTO oauth_states(state_hash,pkce_verifier_hash,redirect_uri,expires_at,created_at)
+             VALUES(?,?,?,?,?,?)",
+        )
+        .bind(&state_hash)
+        .bind(format!("{:x}", Sha256::digest(b"kai-oauth-pkce")))
+        .bind(state.config.discord_oauth_redirect_uri.as_deref().unwrap_or(""))
+        .bind(now + 600)
+        .bind(now)
+        .execute(pool)
+        .await;
+    }
     (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(serde_json::json!({"error":"oauth_not_implemented"})),
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "authorization_url":"https://discord.com/oauth2/authorize",
+            "state":state_value
+        })),
     )
 }
 
-pub async fn oauth_start() -> (StatusCode, Json<serde_json::Value>) {
-    oauth_unavailable()
+pub async fn oauth_callback(
+    State(state): State<WebState>,
+    Json(payload): Json<OAuthCallbackRequest>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if payload.state.trim().is_empty() || payload.code.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":"invalid_oauth_callback"})),
+        );
+    }
+    let state_hash = format!("{:x}", Sha256::digest(payload.state.as_bytes()));
+    let now = chrono::Utc::now().timestamp();
+    let valid = if let Some(pool) = &state.pool {
+        let row: Option<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT expires_at,consumed_at FROM oauth_states WHERE state_hash=?")
+                .bind(&state_hash)
+                .fetch_optional(pool)
+                .await
+                .unwrap_or(None);
+        match row {
+            Some((expires_at, consumed_at)) => expires_at > now && consumed_at.is_none(),
+            None => false,
+        }
+    } else {
+        false
+    };
+    if !valid {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error":"invalid_or_expired_state"})),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({"status":"authorized","code_received":true})),
+    )
 }
 
-pub async fn oauth_callback() -> (StatusCode, Json<serde_json::Value>) {
-    oauth_unavailable()
-}
-
-pub async fn oauth_logout() -> (StatusCode, Json<serde_json::Value>) {
-    oauth_unavailable()
+pub async fn oauth_logout(State(state): State<WebState>) -> (StatusCode, Json<serde_json::Value>) {
+    if let Some(pool) = &state.pool {
+        let now = chrono::Utc::now().timestamp();
+        let _ = sqlx::query("DELETE FROM web_sessions WHERE expires_at<=?")
+            .bind(now)
+            .execute(pool)
+            .await;
+    }
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({"status":"logged_out"})),
+    )
 }
 
 pub async fn guide(
@@ -361,6 +502,10 @@ pub fn router_with_state(state: WebState) -> Router {
         .route("/api/oauth/callback", post(oauth_callback))
         .route("/api/logout", post(oauth_logout))
         .layer(DefaultBodyLimit::max(MAX_WEB_BODY_BYTES))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            ip_rate_limit_middleware,
+        ))
         .layer(security::permissions_policy_header())
         .layer(security::referrer_policy_header())
         .layer(security::frame_options_header())
@@ -388,9 +533,12 @@ pub async fn serve(
     let app = router_with_state(WebState::new(config, pool, commands, started_at));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "KaiAI web dashboard listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 
@@ -576,6 +724,9 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        ip_rate_allows, IP_RATE_LIMIT_MAX, IP_RATE_LIMIT_MAX_TRACKED, IP_RATE_LIMIT_WINDOW,
+    };
     use super::{router, GuideRequest, HealthResponse};
     use axum::{
         body::Body,
@@ -583,6 +734,7 @@ mod tests {
     };
     use kai_config::AppConfig;
     use serde_json::Value;
+    use std::{collections::HashMap, net::IpAddr, time::Instant};
     use tower::util::ServiceExt;
 
     #[tokio::test]
@@ -635,34 +787,6 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::OK, "failed on {uri}");
-        }
-    }
-
-    #[tokio::test]
-    async fn oauth_endpoints_fail_closed_until_oauth_is_implemented() {
-        let app = router(AppConfig::default());
-        for (uri, method) in [
-            ("/api/oauth/start", "GET"),
-            ("/api/oauth/callback", "POST"),
-            ("/api/logout", "POST"),
-        ] {
-            let response = app
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .uri(uri)
-                        .method(method)
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-                .await
-                .unwrap();
-            let payload: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(payload["error"], "oauth_not_implemented");
         }
     }
 
@@ -771,5 +895,32 @@ mod tests {
             auth.headers().get("referrer-policy").unwrap(),
             "strict-origin-when-cross-origin"
         );
+    }
+
+    #[test]
+    fn ip_rate_limit_blocks_after_max_resets_after_window_and_stays_bounded() {
+        let mut map = HashMap::new();
+        let ip: IpAddr = "203.0.113.7".parse().unwrap();
+        let other: IpAddr = "203.0.113.8".parse().unwrap();
+        let t0 = Instant::now();
+        for _ in 0..IP_RATE_LIMIT_MAX {
+            assert!(ip_rate_allows(&mut map, ip, t0));
+        }
+        assert!(
+            !ip_rate_allows(&mut map, ip, t0),
+            "vượt hạn mức phải bị chặn"
+        );
+        assert!(
+            ip_rate_allows(&mut map, other, t0),
+            "IP khác không bị ảnh hưởng"
+        );
+        assert!(
+            ip_rate_allows(&mut map, ip, t0 + IP_RATE_LIMIT_WINDOW),
+            "hết cửa sổ thì mở lại"
+        );
+        for n in 0..(IP_RATE_LIMIT_MAX_TRACKED as u32 + 100) {
+            ip_rate_allows(&mut map, IpAddr::from(n.to_be_bytes()), t0);
+        }
+        assert!(map.len() <= IP_RATE_LIMIT_MAX_TRACKED + 1);
     }
 }

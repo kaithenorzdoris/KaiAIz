@@ -208,6 +208,7 @@ pub struct CommandOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CommandContext {
     pub user_id: Option<u64>,
+    pub channel_id: Option<u64>,
     pub guild_id: Option<u64>,
     pub mentioned_user_ids: Vec<u64>,
     pub image_data_urls: Vec<String>,
@@ -827,9 +828,16 @@ pub fn default_commands() -> Vec<CommandDefinition> {
             ("remind", "Tạo nhắc nhở bền vững qua scheduler."),
             ("rank", "Xem cấp độ và kinh nghiệm."),
             ("levels", "Xem bảng xếp hạng cấp độ."),
-            ("suggest", "Gửi đề xuất đến kênh cấu hình."),
-            ("ticketsetup", "Thiết lập hệ thống ticket."),
-            ("embedbuilder", "Soạn embed với tiêu đề, mô tả và màu."),
+            ("suggest", "Gửi đề xuất (admin dùng `suggest list` để xem)."),
+            (
+                "ticketsetup",
+                "Mở ticket hỗ trợ riêng tư: ticketsetup [chủ đề].",
+            ),
+            (
+                "ticketclose",
+                "Đóng ticket hiện tại (chủ ticket hoặc admin).",
+            ),
+            ("gjoin", "Tham gia giveaway đang diễn ra: gjoin <id>."),
             ("serverinfo", "Xem thông tin server."),
             ("userinfo", "Xem thông tin người dùng."),
             ("avatar", "Xem avatar người dùng."),
@@ -837,11 +845,8 @@ pub fn default_commands() -> Vec<CommandDefinition> {
             ("channelinfo", "Xem thông tin kênh."),
             ("perms", "Kiểm tra quyền."),
             ("emojiinfo", "Xem thông tin emoji."),
-            ("clean", "Dọn tin nhắn gần đây."),
             ("announce", "Gửi thông báo chuẩn."),
             ("countdown", "Bắt đầu đếm ngược."),
-            ("setuplogs", "Thiết lập kênh log."),
-            ("case", "Xem hoặc tạo case moderation."),
             (
                 "restore",
                 "Khôi phục database từ bản sao lưu bằng xác nhận hai bước.",
@@ -878,6 +883,11 @@ pub fn default_commands() -> Vec<CommandDefinition> {
             ("lock", "Lock the current channel for @everyone."),
             ("unlock", "Unlock the current channel for @everyone."),
             ("slowmode", "Set channel slowmode delay in seconds."),
+            ("clean", "Dọn tin nhắn gần đây (mặc định 10, tối đa 100)."),
+            (
+                "nuke",
+                "Xóa và tạo lại kênh hiện tại (cần xác nhận trong 60 giây).",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| CommandDefinition {
@@ -1204,5 +1214,81 @@ mod tests {
                 "Duplicate alias '{alias_lower}' detected"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod catalog_docs_tests {
+    use super::*;
+    use std::collections::{BTreeMap, HashSet};
+
+    fn render_commands_markdown(commands: &[CommandDefinition]) -> String {
+        let mut by_category: BTreeMap<&str, Vec<&CommandDefinition>> = BTreeMap::new();
+        for command in commands {
+            by_category
+                .entry(command.category.as_str())
+                .or_default()
+                .push(command);
+        }
+        let mut out = String::from(
+            "# Danh mục lệnh KaiAI\n\n> File này được **sinh tự động** từ `default_commands()` và được test kiểm tra.\n> Cập nhật bằng: `UPDATE_DOCS=1 cargo test -p kai-discord catalog_matches_docs`.\n\n",
+        );
+        out.push_str(&format!(
+            "Tổng cộng **{}** lệnh. Dùng prefix (`!`, `.`, `?`) hoặc slash `/`. Gõ `!help` để xem hướng dẫn trong Discord.\n",
+            commands.len()
+        ));
+        for (category, mut list) in by_category {
+            list.sort_by(|a, b| a.name.cmp(&b.name));
+            out.push_str(&format!("\n## {category} ({})\n", list.len()));
+            for command in list {
+                let scope = if command.guild_only {
+                    " *(chỉ trong server)*"
+                } else {
+                    ""
+                };
+                out.push_str(&format!(
+                    "- `{}` — {}{scope}\n",
+                    command.name,
+                    command.description.trim()
+                ));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn command_names_are_unique_and_documented() {
+        let commands = default_commands();
+        let mut seen = HashSet::new();
+        for command in &commands {
+            assert!(
+                seen.insert(command.name.to_lowercase()),
+                "lệnh trùng tên: {}",
+                command.name
+            );
+            assert!(
+                !command.description.trim().is_empty(),
+                "thiếu mô tả: {}",
+                command.name
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_matches_docs() {
+        let rendered = render_commands_markdown(&default_commands());
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/COMMANDS.md");
+        if std::env::var_os("UPDATE_DOCS").is_some() {
+            std::fs::write(&path, &rendered).unwrap();
+            return;
+        }
+        let current = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            current, rendered,
+            "docs/COMMANDS.md đã cũ. Chạy: UPDATE_DOCS=1 cargo test -p kai-discord catalog_matches_docs"
+        );
     }
 }

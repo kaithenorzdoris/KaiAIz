@@ -1,72 +1,44 @@
-# Security & Privacy Notes
+# Bảo mật
 
-## Ma trận V-01…V-17
+## Trạng thái các lỗi đã biết (V-01 … V-17)
+Cột "Chứng minh" trỏ tới mã/test đã chạy trong lần kiểm tra cuối (`cargo test --workspace`: xem FINAL_REPORT.md).
 
 | ID | Trạng thái | Chứng minh |
 | --- | --- | --- |
-| V-01 | Một phần đã vá | Component reset defer và integer frames tại `kai-discord/src/lib.rs` |
-| V-02 | Đã vá trong reset | `reset_user_error` dùng mã cố định, test quét source |
-| V-03 | Đã vá cơ bản | Worker/lease/registry trong `kai-scheduler/src/lib.rs`; chạy khi `SCHEDULER_ENABLED=true` |
-| V-04 | Đã vá chính | Central balance repository + test kiến trúc ngoài economy |
-| V-05 | Đã vá | SIGTERM/SIGINT và graceful pool close trong `kai-discord/src/main.rs` |
-| V-06 | Chưa hoàn thành | Cooldown còn HashMap; cần migration cooldown TTL |
-| V-07 | Một phần | Security headers/rate limit guide/admin metrics; OAuth endpoints fail closed until the complete flow is implemented |
-| V-08 | Đã vá cơ bản | Guard debt/raid/contract trong EconomyService |
-| V-09 | Đã vá | Ma trận Rust bỏ dòng Python |
-| V-10 | Một phần | Game payout/business revenue đã dùng i128; nhiều timestamp vẫn dùng f64 |
-| V-11 | Chưa hoàn thành | Một số cast ID vẫn tồn tại |
-| V-12 | Một phần | SQL động đã dùng AssertSqlSafe ở chỗ migration; cần enum toàn bộ |
-| V-13 | Cần xem lại định kỳ | Advisory ignore ghi trong `kai-ai/.cargo/audit.toml` |
-| V-14 | Một phần | PythonRandom còn trong test/đối chiếu; game tiền thực dùng getrandom |
-| V-15 | Một phần | restore/nuke are explicit non-operational placeholders; OAuth start/callback/logout return service unavailable |
-| V-16 | Đang vá | Báo cáo R0–R5 đã ghi kết quả thật |
-| V-17 | Một phần | Reminder/giveaway có handler và poll job |
+| V-01 Nút reset không `defer` | ✅ Đã vá | `handle_reset_component` ack ngay bằng `Defer`, rồi edit; hiệu ứng dùng `ReplySink` có test |
+| V-02 Lộ lỗi nội bộ | ✅ Đã vá | `public_error` ở toàn bộ 35 điểm + `reset_user_error`; test `public_error_keeps_domain_messages_and_hides_internals` |
+| V-03 Scheduler không chạy | ✅ Đã vá | Worker + `seed_recurring` + handler thật; 12 test trong `kai-scheduler` |
+| V-04 Cập nhật tiền ngoài EconomyService | ✅ Đã vá | Test kiến trúc quét mã nguồn + CI `rg` guard |
+| V-05 Không bắt SIGTERM | ✅ Đã vá | `shutdown_signal` trong `main.rs`; kiểm chứng thủ công: `timeout` gửi SIGTERM → "Scheduler worker stopped gracefully" |
+| V-06 Cooldown | 🟡 Giảm nhẹ | Cooldown ngắn trong RAM có TTL và dọn định kỳ (không phình bộ nhớ); mất khi restart. Bảng `cooldowns` (migration 0006) chưa được dùng |
+| V-07 Web | 🟡 Một phần | Giới hạn tốc độ theo IP mọi route (test), security headers, token admin tối thiểu 32 ký tự bắt buộc khi khởi động (test). OAuth Discord thật **chưa kiểm chứng** |
+| V-08 Chặn reset | ✅ | Guard nợ công ty/raid/hợp đồng trong `EconomyService::reset_account` |
+| V-09 RESET_MATRIX | ✅ | Ma trận theo schema Rust |
+| V-10 Tiền dùng `f64` | 🟡 Một phần | `duangua`/`bongda`/game payout dùng số nguyên (`i128`); `business.rs` còn dùng `f64` ở một số công thức chu kỳ công ty |
+| V-11 Ép kiểu ID | ✅ (kai-discord) | Mọi `as i64` trên ID đã thay bằng `to_database_id`/`db_id` |
+| V-12 SQL động | 🟡 | Tên bảng/cột lấy từ hằng số; chưa chuyển hết sang enum |
+| V-13 Advisory | 🟡 | Ghi trong `kai-ai/.cargo/audit.toml`, xem lại 2027-06-30. `cargo audit`/`cargo deny` **không chạy được** trong môi trường kiểm tra cuối |
+| V-14 RNG | 🟡 | Game tiền dùng `getrandom`; `PythonRandom` còn ở mô phỏng doanh thu công ty |
+| V-15 Lệnh thiếu | ✅ | `restore`, `resetinfo`, `jobs`, `duangua`, `bongda`, `nuke` đều có hiện thực thật |
+| V-16 Tài liệu sai | ✅ | Viết lại; `COMMANDS.md` sinh tự động và có test |
+| V-17 Remind/giveaway | ✅ | Gửi thật qua `DiscordNotifier`; test với notifier giả |
 
-## Advisory được chấp nhận tạm thời
-
-- Serenity/rustls 0.22/0.102: không có bản vá tương thích trong serenity 0.12.5; xem lại 2027-06-30.
-- Chrono unmaintained: xem lại khi thay bằng `time` hoặc bản vá chính thức; xem lại 2027-06-30.
+## Kiểm soát đang áp dụng
+- Tiền: mọi thay đổi qua `EconomyService` (transaction, `idempotency_key`); minigame dùng nonce ngẫu nhiên cho mỗi ván.
+- Mention: tin nhắn bot gửi dùng `AllowedMentions` rỗng, trừ người được chỉ định (nhắc nhở, người thắng giveaway).
+- Văn bản người dùng đi qua `sanitize_user_text` (bỏ ký tự điều khiển, vô hiệu `@everyone/@here/<@&…>`, cắt độ dài) trước khi bot gửi lại.
+- Lệnh nguy hiểm: `nuke` cần quyền admin + xác nhận cùng người trong 60 giây; `restore` chỉ Owner, hai bước + `integrity_check` + chống path traversal.
+- Web: security headers, giới hạn body 16 KB, giới hạn tốc độ theo IP, so sánh token hằng thời gian.
+- Không `unsafe` (`forbid(unsafe_code)`), không `unwrap/expect` ở đường production.
 
 ## Secrets
-Never put:
-- `DISCORD_TOKEN`
-- `OPENAI_API_KEY`
-- database backups
-- webhook secrets
+Không đưa `DISCORD_TOKEN`, `OPENAI_API_KEY`, `DASHBOARD_ADMIN_TOKEN`, backup database hoặc webhook vào Git/screenshot. Dùng biến môi trường/secret của nền tảng. CI có `gitleaks`.
 
-vào Git, Discord chat hoặc screenshot công khai. Trên Render, đặt secrets bằng Environment Variables/Secret Files; không hard-code trong source.
+## Quyền Discord
+Không cấp Administrator nếu không cần. Message Content Intent chỉ khi dùng lệnh prefix/AI; Server Members Intent chỉ khi cần.
 
-## AI security / abuse controls
-KaiAI dùng OpenAI Responses API. Lớp bảo vệ trong `cogs/ai_chat.py` gồm:
-- cooldown theo user để giảm spam và chi phí;
-- semaphore giới hạn concurrency để bảo vệ RAM/CPU của Render;
-- giới hạn prompt;
-- giới hạn số ảnh và kích thước attachment;
-- chỉ nhận MIME ảnh nằm trong allow-list;
-- timeout cho download attachment;
-- không lưu base64 ảnh vào memory history;
-- retry có giới hạn cho 429/5xx/network timeout;
-- không đưa exception/API details cho người dùng;
-- không ghi API key vào log.
+## AI
+Giới hạn ngân sách token theo người dùng/toàn cục, concurrency, timeout, circuit breaker; hành động ghi tiền do AI đề xuất phải có xác nhận của đúng người dùng; bộ nhớ AI có TTL và có thể xóa.
 
-Đây là defense-in-depth, không phải bảo đảm an ninh tuyệt đối. Hãy bật Discord AutoMod và least-privilege permissions.
-
-## Discord permissions
-Không cấp Administrator nếu bot không cần. Chỉ bật:
-- Message Content Intent khi AI prefix/mention cần đọc nội dung;
-- Server Members Intent nếu module thành viên thực sự cần.
-
-## AI privacy
-AI memory hiện chỉ ở RAM theo user và tự cleanup sau inactivity. Không coi RAM session là database lâu dài. Nếu chuyển sang persistence, cần retention policy rõ ràng.
-
-## Backups
-Backup có thể chứa:
-- hồ sơ thành viên
-- economy/game data
-- settings
-- AI/game data
-
-Bảo vệ backup như dữ liệu riêng tư; không commit vào Git.
-
-## Logging
-Không log prompt đầy đủ, token, authorization header hoặc API key. Chỉ log loại lỗi và thông tin vận hành tối thiểu.
+## Backup
+Backup chứa dữ liệu thành viên/kinh tế: bảo vệ như dữ liệu riêng tư, không commit vào Git.
