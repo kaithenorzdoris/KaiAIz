@@ -3,6 +3,7 @@
 pub mod gemini_provider;
 pub mod memory;
 pub mod openai_provider;
+pub mod persona;
 pub mod plan;
 pub mod planner;
 pub mod provider;

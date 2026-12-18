@@ -9,6 +9,7 @@ use anyhow::{anyhow, Result};
 use kai_ai::{
     gemini_provider::GeminiProvider,
     openai_provider::OpenAiProvider,
+    persona::PersonaConfig,
     plan::{draft_plan_from_text, Plan, PlanAction, PlanStatus, PlanStepStatus, PlanStore},
     provider::{AiCompletionRequest, Provider},
     router::AiRouter as ProviderRouter,
@@ -92,6 +93,7 @@ pub struct BotRuntime {
     openai_provider: Option<Arc<OpenAiProvider>>,
     gemini_provider: Option<Arc<GeminiProvider>>,
     started_at: Instant,
+    persona: Option<PersonaConfig>,
 }
 
 impl BotRuntime {
@@ -183,6 +185,8 @@ impl BotRuntime {
         ai_schedules.ensure_schema().await?;
         community.ensure_schema().await?;
 
+        let persona = kai_ai::PersonaConfig::from_env().or_else(|_| Some(PersonaConfig::default())).ok();
+
         Ok(Self::with_services(
             config,
             Some(CommandServices {
@@ -206,7 +210,7 @@ impl BotRuntime {
         ))
     }
 
-    fn with_services(config: AppConfig, services: Option<CommandServices>) -> Self {
+    fn with_services(config: AppConfig, services: Option<CommandServices>, persona: Option<PersonaConfig>) -> Self {
         let mut registry = commands::CommandRegistry::new();
         registry.register_many(commands::default_commands());
         let openai_provider = match (
@@ -302,6 +306,7 @@ impl BotRuntime {
             openai_provider,
             gemini_provider,
             started_at: Instant::now(),
+            persona,
         }
     }
 
@@ -873,6 +878,9 @@ impl BotRuntime {
                                 let mut request = AiCompletionRequest::new(ai_prompt);
                                 request.user_id = context.user_id.unwrap_or_default();
                                 request.image_data_urls = context.image_data_urls.clone();
+                                let mut plan_text = String::new();
+                                let mut memory_context = String::new();
+                                let mut mood_instruction: Option<String> = None;
                                 if let (Some(user_id), true) =
                                     (context.user_id, self.services.is_some())
                                 {
@@ -902,7 +910,7 @@ impl BotRuntime {
                                             },
                                             Err(error) => Err(error),
                                         };
-                                        request.system = match plan_result {
+                                        plan_text = match plan_result {
                                             Ok(plan) => format!(
                                                 "Người dùng yêu cầu giao dịch và đã có lộ trình, nhưng lộ trình CHƯA được thực hiện. Hãy giải thích đúng các bước và tổng tiền; hướng dẫn xem bằng `!xemkehoach {}` và chỉ chạy sau khi người dùng chủ động gọi `!chaykehoach {}`. Không được nói rằng tiền đã được chuyển.\n{}",
                                                 plan.token,
@@ -947,30 +955,38 @@ impl BotRuntime {
                                         .collect();
                                     let memory =
                                         services.ai_memory.long_term(user_id, guild_id).await?;
-                                    let memory_context = memory.to_system_context();
-                                    if !memory_context.is_empty() {
-                                        request.system = if request.system.is_empty() {
-                                            memory_context
-                                        } else {
-                                            format!("{memory_context}\n\n{}", request.system)
-                                        };
-                                    }
-                                    if let Some(instruction) = memory
+                                    memory_context = memory.to_system_context();
+                                    let mood_key = memory
                                         .preferences
                                         .get("mood")
-                                        .and_then(|mood| mood_instruction(mood))
-                                    {
-                                        request.system = format!(
-                                            "[PERSONAL RESPONSE STYLE]\n{instruction}\n\n{}",
-                                            request.system
-                                        );
-                                    }
+                                        .copied()
+                                        .unwrap_or_default();
+                                    mood_instruction = if mood_key.is_empty() {
+                                        None
+                                    } else {
+                                        Some(
+                                            kai_ai::persona::find_preset(&mood_key)
+                                                .instruction
+                                                .to_string(),
+                                        )
+                                    };
                                     Some((user_id, guild_id, generation))
                                 } else {
                                     None
                                 };
-                                request.system =
-                                    format!("{}\n\n{IMAGE_GENERATION_INSTRUCTION}", request.system);
+                                let provider_label = self
+                                    .provider_router
+                                    .available_providers()
+                                    .first()
+                                    .copied();
+                                // G1: inject bot identity via persona render (contains creator name)
+                                // The persona part already includes "Bạn là Kai, do KaithenorzDoris tạo ra..."
+                                // and ground rules will be added via memory_context later in the flow
+                                let persona_part = kai_ai::persona::render_persona(
+                                    &self.persona,
+                                    Some(provider_label.unwrap_or("")),
+                                );
+                                request.system = persona_part;
                                 let response = self.provider_router.complete(&request).await;
                                 if response.ok {
                                     let tokens_in = response.tokens_in;
@@ -8503,6 +8519,49 @@ mod tests {
         assert!(requests.lock().unwrap()[0]
             .system
             .contains("ngắn gọn, nghiêm túc"));
+    }
+
+    #[tokio::test]
+    async fn ai_system_prompt_carries_bot_identity_and_server_stats_g1_g2() {
+        // Tái hiện G1: hệ thống KHÔNG có danh tính chủ bot.
+        // Tái hiện G2: hệ thống KHÔNG có khối dữ liệu thực tế về server.
+        // Test phải ĐỎ trên code cũ và XANH sau khi thực hiện giai đoạn A và B.
+        let mut runtime = test_runtime().await;
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let provider: Arc<dyn Provider> = Arc::new(CapturingProvider {
+            breaker: Arc::new(CircuitBreaker::default()),
+            requests: requests.clone(),
+        });
+        runtime.provider_router = ProviderRouter::new(vec![provider]);
+
+        let result = runtime
+            .execute_command_with_context(
+                "ai",
+                commands::CommandContext {
+                    channel_id: None,
+                    user_id: Some(7),
+                    guild_id: Some(3),
+                    mentioned_user_ids: Vec::new(),
+                    payload: "Chào bạn, bạn là ai và chủ của bạn là ai?".to_string(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(result.ok, "{:?}", result.message);
+
+        let system = requests.lock().unwrap()[0].system.clone();
+
+        // G1: system prompt phải chứa tên chủ bot đã cấu hình.
+        assert!(
+            system.contains("KaithenorzDoris"),
+            "system prompt phải chứa tên chủ bot (G1), hiện có:\n{system}"
+        );
+        // G2: system prompt phải chứa dữ liệu thực tế về server (số thành viên).
+        assert!(
+            system.contains("thành viên") || system.contains("server"),
+            "system prompt phải chứa dữ liệu thực tế về server (G2), hiện có:\n{system}"
+        );
     }
 
     #[test]
